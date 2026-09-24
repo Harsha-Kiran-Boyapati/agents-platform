@@ -953,3 +953,19 @@ def test_a_rejected_request_terminates_the_session_on_temporal(agent, monkeypatc
     err = [e for e in log.read(s["id"]) if e["type"] == "session.error"][-1]
     assert err["payload"]["error"]["retry_status"]["type"] == "terminal"
     assert sessions.get(s["id"])["status"] == "terminated"
+
+
+def test_accepting_work_makes_the_session_running_in_the_response(client, agent):
+    """The reference returns `running`, and the synchronous lease claim used to
+    give us that for free. Signal-with-start is asynchronous, so the session
+    bracket is claimed here instead -- a session IS running the moment we have
+    accepted work for it."""
+    r = client.post("/v1/sessions", json={
+        "agent": agent["id"],
+        "initial_events": [{"type": "user.message",
+                            "content": [{"type": "text", "text": "go"}]}]})
+    assert r.status_code == 201
+    assert r.json()["status"] == "running"
+    types = [e["type"] for e in client.get(
+        f"/v1/sessions/{r.json()['id']}/events").json()["data"]]
+    assert types.count("session.status_running") == 1     # claimed once, not twice

@@ -1,5 +1,4 @@
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from sse_starlette.sse import EventSourceResponse
@@ -30,7 +29,17 @@ async def spawn_turn(session_id: str, kinds: list[str] | None = None) -> bool:
     """
     tid = sessions.primary_thread(session_id)["id"]
     kind = next((KIND[t] for t in (kinds or []) if t in KIND), "message")
-    return await worker.dispatch(session_id, tid, kind)
+    if not await worker.dispatch(session_id, tid, kind):
+        return False
+    # The session is running the moment we have accepted work for it, and the
+    # response has to say so -- the reference returns `running`, and the
+    # synchronous lease claim used to give us that for free. The SESSION
+    # bracket is an aggregate, so claiming it here is correct; the THREAD
+    # bracket stays the workflow's, which is why open_turn still calls
+    # begin_session for the paths that do not come through here.
+    if sessions.begin_session(session_id):
+        log.append(session_id, "session.status_running")
+    return True
 
 
 async def send(request: Request):
