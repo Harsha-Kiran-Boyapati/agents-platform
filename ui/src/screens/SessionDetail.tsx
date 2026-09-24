@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { type Ev, ago, api, dur, num, stamp } from '../api'
-import { go, useLoad, useSessionStream } from '../hooks'
+import { go, useLoad, useResizable, useSessionStream } from '../hooks'
 import { Actions, Chip, CopyId, Crumbs, Empty, FormDialog, Pill, Tile } from '../ui'
 import { Inspector } from './Inspector'
 import { Transcript } from './Transcript'
@@ -50,11 +50,16 @@ export function SessionDetail({ id }: { id: string }) {
   const [tab, setTab] = useState('session')
   const [picked, setPicked] = useState<string | null>(null)
   const [shut, setShut] = useState(() => localStorage.getItem('side-shut') === '1')
+  const side = useResizable('side-w', 360, 260, 720)
 
   useSessionStream(id, refresh, s?.status === 'terminated' || !!s?.archived_at)
 
   if (!s) return <Empty>Loading…</Empty>
   const pick = (evId: string) => { setTab('events'); setPicked(evId) }
+  const setSide = (open: boolean) => {
+    setShut(!open)
+    try { localStorage.setItem('side-shut', open ? '0' : '1') } catch { /* private mode */ }
+  }
   // the transcript has no timestamps of its own; the event log does
   const at: Record<string, number> = {}
   for (const e of (events ?? []) as Ev[])
@@ -112,17 +117,28 @@ export function SessionDetail({ id }: { id: string }) {
         <Tile v={ago(s.updated_at)} k="Last activity" title={stamp(s.updated_at)} />
       </div>
 
-      <div className={`cols${shut ? ' shut' : ''}`} style={{ marginTop: 16 }}>
+      <div className={`cols${shut ? ' shut' : ''}${side.dragging ? ' dragging' : ''}`}
+           style={{ marginTop: 16,
+                    gridTemplateColumns: shut ? 'minmax(0,1fr)'
+                                              : `minmax(0,1fr) 7px ${side.w}px` }}>
         <div>
           <Transcript blocks={blocks ?? []} agentName={s.agent_snapshot.name}
                       running={s.status === 'running'} onPick={pick}
-                      picked={picked} at={at} />
+                      picked={picked} at={at} sideOpen={!shut}
+                      toggleSide={() => setSide(shut)} />
           <Composer id={id} locked={s.status === 'terminated' || !!s.archived_at}
                     onSent={refresh} />
         </div>
-        <Inspector s={s} tab={tab} setTab={setTab} picked={picked} events={events}
-                   onPick={setPicked} nonce={nonce} shut={shut}
-                   setShut={v => { localStorage.setItem('side-shut', v ? '1' : '0'); setShut(v) }} />
+        {!shut && (
+          <div className="resizer" onPointerDown={side.onPointerDown}
+               onDoubleClick={() => side.setW(360)}
+               role="separator" aria-orientation="vertical"
+               aria-label="Resize inspector" title="Drag to resize · double-click to reset" />
+        )}
+        {!shut && (
+          <Inspector s={s} tab={tab} setTab={setTab} picked={picked} events={events}
+                     onPick={setPicked} nonce={nonce} close={() => setSide(false)} />
+        )}
       </div>
     </>
   )

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Block, clock, num } from '../api'
+import { IPanel } from '../icons'
 import { Prose } from '../prose'
 
 type Item = { type: string; id: string; preview: string
@@ -146,9 +147,11 @@ function asText(blocks: Block[], agentName: string): string {
 
 const SCALES = [0.85, 1, 1.15, 1.3]
 
-export function Transcript({ blocks, agentName, running, onPick, picked, at }: {
+export function Transcript({ blocks, agentName, running, onPick, picked, at,
+                            sideOpen, toggleSide }: {
   blocks: Block[]; agentName: string; running: boolean
   onPick: (id: string) => void; picked: string | null; at: Record<string, number>
+  sideOpen: boolean; toggleSide: () => void
 }) {
   const [q, setQ] = useState('')
   const [scale, setScale] = useState(() => Number(localStorage.getItem('tscale')) || 1)
@@ -200,6 +203,11 @@ export function Transcript({ blocks, agentName, running, onPick, picked, at }: {
                   a.href = url; a.download = 'transcript.txt'; a.click()
                   URL.revokeObjectURL(url)
                 }}>Download</button>
+        {/* reopening lives here, next to the other transcript controls, rather
+            than as a stub where the panel used to be */}
+        <button className={`ghost icon${sideOpen ? ' on' : ''}`} onClick={toggleSide}
+                title="Inspector" aria-label="Inspector"
+                aria-pressed={sideOpen}><IPanel /></button>
       </div>
 
       <div className="thread" style={{ ['--tscale' as string]: scale }}

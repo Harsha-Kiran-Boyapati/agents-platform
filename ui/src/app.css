@@ -277,9 +277,22 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
 @keyframes sk { 0%,100% { opacity: .5 } 50% { opacity: .85 } }
 
 /* --------------------------------------------------------- session view */
-.cols { display: grid; grid-template-columns: minmax(0, 1fr) var(--side); gap: 16px;
-  align-items: start; }
-.cols.shut { grid-template-columns: minmax(0, 1fr) auto; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) 7px var(--side);
+  gap: 0; align-items: start; }
+.cols > div:first-child { padding-right: 16px; }
+.cols.shut { grid-template-columns: minmax(0, 1fr); }
+.cols.shut > div:first-child { padding-right: 0; }
+
+/* A 7px handle with a 1px line down the middle: wide enough to grab, thin
+   enough to read as a seam rather than a column. */
+.resizer { position: relative; cursor: col-resize; touch-action: none;
+  align-self: stretch; }
+.resizer::before { content: ''; position: absolute; inset: 0 3px;
+  background: var(--border-soft); transition: background .12s var(--ease); }
+.resizer:hover::before, .cols.dragging .resizer::before { background: var(--accent); }
+/* while dragging, nothing else should take the pointer or show a text caret */
+.cols.dragging { user-select: none; cursor: col-resize; }
+.cols.dragging .thread, .cols.dragging .side { pointer-events: none; }
 
 /* The console's transcript: a speaker pill, then each utterance in its own
    bordered card. No avatars -- names read faster than initials -- and no
@@ -591,8 +604,11 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
   white-space: nowrap; }
 
 
-.tabs .shutbtn { margin-left: auto; width: 26px; height: 26px; flex: none; }
-.side.shut { display: flex; justify-content: flex-end; }
+.tabs .shutbtn { margin-left: auto; width: 24px; height: 24px; flex: none;
+  font-size: 15px; line-height: 1; }
+/* the toolbar's inspector toggle reads as pressed while the panel is open */
+.tfind button.on { background: var(--gray-800); border-color: var(--border);
+  color: var(--text); }
 
 /* the console hangs a "Select event" control off each block on hover; the same
    idea, kept to one word so it does not crowd short messages */

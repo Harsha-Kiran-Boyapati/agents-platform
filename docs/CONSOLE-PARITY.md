@@ -208,3 +208,27 @@ the panels it is not showing, so all four laid out at once and split the
 inspector's height four ways — the Session tab rendered 123px tall with every
 row present but clipped. `display: none` restored for `[hidden]` and
 `[data-state="inactive"]`.
+
+## Round 6 — the inspector is furniture, not fixture
+
+| # | Console | Ours (before) | Done |
+|---|---|---|---|
+| 43 | Drag the seam to resize the inspector | fixed 340px | yes — 260–720, double-click resets |
+| 44 | `×` closes it, from inside the panel | a panel icon in the tab strip | yes |
+| 45 | Reopen from an **Inspector toggle in the transcript toolbar**, pressed-state and all | a stub button floating where the panel had been | yes |
+
+The reopen affordance is the detail worth copying. Leaving a stub where the
+panel was keeps paying for the panel in layout after you asked for it to go;
+putting the toggle in the toolbar means closing it actually gives the
+transcript the whole width (409px → 912px here).
+
+Pointer capture, not window listeners: the cursor outruns a 7px handle
+immediately, and capture is what keeps the moves coming. While dragging, the
+transcript and panel stop taking pointer events so nothing selects text
+underneath.
+
+Measured: a 120px drag moves 360 → 480; the width survives reload; the clamps
+hold at 260 and 720 so the transcript can never be squeezed out of existence.
+
+Still not copied: the thread activity timeline (the coloured strip with the
+time tooltip). P6, with per-thread tabs.

@@ -52,3 +52,40 @@ export function useSessionStream(id: string, onEvent: () => void, done = false) 
     return () => es.close()
   }, [id, done])
 }
+
+
+/**
+ * A draggable column width, persisted.
+ *
+ * Pointer capture rather than window listeners: the drag keeps receiving moves
+ * even when the cursor outruns the 6px handle, which it always does.
+ */
+export function useResizable(key: string, initial: number, min: number, max: number) {
+  const [w, setW] = useState(() => {
+    try { return Number(localStorage.getItem(key)) || initial } catch { return initial }
+  })
+  const [dragging, setDragging] = useState(false)
+  const onPointerDown = useCallback((e: React.PointerEvent) => {
+    e.preventDefault()
+    const el = e.currentTarget as HTMLElement
+    el.setPointerCapture(e.pointerId)
+    const startX = e.clientX, startW = w
+    setDragging(true)
+    const move = (ev: PointerEvent) => {
+      // the panel is on the right, so dragging left widens it
+      const next = Math.min(max, Math.max(min, startW - (ev.clientX - startX)))
+      setW(next)
+    }
+    const up = () => {
+      setDragging(false)
+      el.releasePointerCapture(e.pointerId)
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      setW(cur => { try { localStorage.setItem(key, String(cur)) } catch { /* private */ }
+                    return cur })
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+  }, [w, key, min, max])
+  return { w, setW, dragging, onPointerDown }
+}

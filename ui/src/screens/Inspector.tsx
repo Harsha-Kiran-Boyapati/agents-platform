@@ -1,7 +1,6 @@
 import * as Tabs from '@radix-ui/react-tabs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { type Ev, type Session, api, clock, num, stamp } from '../api'
-import { IPanel } from '../icons'
 import { useLoad } from '../hooks'
 import { CopyId, Empty, Pill } from '../ui'
 
@@ -66,10 +65,10 @@ const Trigger = ({ v, n }: { v: string; n?: number | null }) => (
   </Tabs.Trigger>
 )
 
-export function Inspector({ s, tab, setTab, picked, onPick, nonce, shut, setShut, events }: {
+export function Inspector({ s, tab, setTab, picked, onPick, nonce, close, events }: {
   s: Session; tab: string; setTab: (t: string) => void
   picked: string | null; onPick: (e: string | null) => void; nonce: number
-  shut: boolean; setShut: (v: boolean) => void; events: Ev[] | null
+  close: () => void; events: Ev[] | null
 }) {
   const { value: threads } = useLoad(() => api.threads(s.id), [s.id, nonce])
   const { value: prev } = useLoad(() => api.events(s.id, true), [s.id, nonce])
@@ -84,12 +83,6 @@ export function Inspector({ s, tab, setTab, picked, onPick, nonce, shut, setShut
 
   const open = picked ? (events ?? []).find(e => e.id === picked) : undefined
 
-  if (shut) return (
-    <div className="side shut">
-      <button className="ghost icon" onClick={() => setShut(false)}
-              title="Show inspector" aria-label="Show inspector"><IPanel /></button>
-    </div>
-  )
   const inTok = s.usage.input_tokens ?? 0, outTok = s.usage.output_tokens ?? 0
 
   return (
@@ -100,8 +93,8 @@ export function Inspector({ s, tab, setTab, picked, onPick, nonce, shut, setShut
           <Trigger v="events" n={events?.length ?? null} />
           <Trigger v="tools" n={tools.length} />
           <Trigger v="threads" n={threads?.length ?? null} />
-          <button className="ghost icon shutbtn" onClick={() => setShut(true)}
-                  title="Hide inspector" aria-label="Hide inspector"><IPanel /></button>
+          <button className="ghost icon shutbtn" onClick={close}
+                  title="Close inspector" aria-label="Close inspector">×</button>
         </Tabs.List>
 
         <Tabs.Content value="session" className="tabbody">
