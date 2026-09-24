@@ -150,6 +150,34 @@ Things the screens need that `API.md` does not yet promise:
    what the session can call, which is `agent_snapshot.tools` and needs
    no new endpoint.
 
+## Built
+
+`web/` — vanilla JS, no build step, served by the API at `/`. Four screens
+on hash routes: `#/agents`, `#/agents/{id}`, `#/sessions`,
+`#/sessions/{id}`.
+
+Everything above is implemented except the version selector (needs P5) and
+a create-agent form (API only for now). Verified in a browser against a
+live two-turn session: the speaker grouping, the **`151s later`** gap
+divider, live refresh over SSE, the composer, and the Events tab's
+Preview column.
+
+Three API gaps from the list below were closed to serve it: the sessions
+list now embeds `agent_name`, both lists take a `status` filter, and
+`GET /events?preview=1` adds the summariser. The default event wire shape
+is unchanged — a test asserts it still carries exactly
+`{id, type, processed_at, …payload}` and no storage keys.
+
+**The claim held.** Every screen is `GET`s plus two writes that already
+existed. Nothing in the UI forced a change to the event model, the
+projections, or the store — only those three read-side conveniences. That
+was the test of "the API is the surface", and it passed.
+
+One bug the UI found that the API tests did not: session token totals were
+computed for the `session.usage` event but never written to the session
+row, so every list showed `0 / 0`. A screen that renders a number is a
+better test of that number than an assertion that never reads it.
+
 ## Where it sits in the phases
 
 Not P1. P1 has no UI and proves the loop end to end through the API

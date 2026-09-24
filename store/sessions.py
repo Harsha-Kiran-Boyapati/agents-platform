@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+from sandbox import local
+
 from . import agents, db, ids
 
 LEASE_SECONDS = 30
@@ -14,10 +16,11 @@ def create(*, agent_id: str, version: int | None = None, overrides: dict | None 
     snap = agents.resolve(agent_id, version, overrides)
     sid = ids.session()
     db.one("""INSERT INTO sessions (id, title, agent_id, agent_version, agent_overrides,
-                                    agent_snapshot, status)
-              VALUES (%s, %s, %s, %s, %s, %s, 'idle') RETURNING id""",
+                                    agent_snapshot, sandbox_id, status)
+              VALUES (%s, %s, %s, %s, %s, %s, %s, 'idle') RETURNING id""",
            sid, title, agent_id, snap["version"],
-           json.dumps(overrides) if overrides else None, json.dumps(snap))
+           json.dumps(overrides) if overrides else None, json.dumps(snap),
+           local.provision(sid))
     db.one("""INSERT INTO session_threads (id, session_id, parent_thread_id, agent_name,
                                            agent_snapshot, status)
               VALUES (%s, %s, NULL, %s, %s, 'idle') RETURNING id""",
@@ -77,17 +80,29 @@ def release(session_id: str, status: str = "idle") -> None:
               WHERE id = %s RETURNING id""", status, session_id)
 
 
-def add_usage(session_id: str, input_tokens: int, output_tokens: int) -> dict:
-    return db.one(
-        """UPDATE sessions SET usage = jsonb_build_object(
-               'input_tokens',  COALESCE((usage->>'input_tokens')::int, 0) + %s,
-               'output_tokens', COALESCE((usage->>'output_tokens')::int, 0) + %s)
-           WHERE id = %s RETURNING usage""", input_tokens, output_tokens, session_id)
+def set_usage(session_id: str, usage: dict) -> dict:
+    """Cumulative totals, recomputed from the log rather than incremented --
+    the log is the source of truth, so this column is a cache of it."""
+    return db.one("UPDATE sessions SET usage = %s WHERE id = %s RETURNING usage",
+                  json.dumps(usage), session_id)
 
 
 def set_title(session_id: str, title: str) -> None:
     db.one("UPDATE sessions SET title = %s, updated_at = now() WHERE id = %s RETURNING id",
            title, session_id)
+
+
+def archive(session_id: str) -> dict | None:
+    """Idle only. A running session is interrupted first -- there is no force
+    flag, exactly as the reference refuses one."""
+    return db.one("""UPDATE sessions SET archived_at = now(), updated_at = now()
+                     WHERE id = %s AND status <> 'running' AND archived_at IS NULL
+                     RETURNING *""", session_id)
+
+
+def delete(session_id: str) -> bool:
+    return db.one("""DELETE FROM sessions WHERE id = %s AND status <> 'running'
+                     RETURNING id""", session_id) is not None
 
 
 def abandoned(limit: int = 20) -> list[dict]:

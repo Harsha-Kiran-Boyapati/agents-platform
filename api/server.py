@@ -1,12 +1,13 @@
 """Routes. The API is the surface -- an SDK or CLI is something built on it."""
 import contextlib
-
 import pathlib
+import threading
 
 from starlette.applications import Starlette
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from runtime import sweeper
 from store import db
 
 from . import agents, events, sessions
@@ -31,7 +32,12 @@ routes = [
 @contextlib.asynccontextmanager
 async def lifespan(app):
     db.setup()
-    yield
+    stop = threading.Event()
+    threading.Thread(target=sweeper.run_forever, args=(10.0, stop), daemon=True).start()
+    try:
+        yield
+    finally:
+        stop.set()
 
 
 app = Starlette(routes=routes, lifespan=lifespan)

@@ -229,3 +229,114 @@ def test_sweeper_recovers_an_abandoned_session(agent):
     assert log.unanswered_tool_uses(s["id"]) == []
     types = [e["type"] for e in log.read(s["id"])]
     assert "session.status_rescheduled" in types
+
+
+# ---- failure paths (docs/RUNTIME.md)
+def test_transient_model_error_retries_and_logs_rescheduled(agent):
+    """A retryable failure is visible in the log as rescheduled, not hidden."""
+    from harness.client import ModelError
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "x"}])
+    calls = {"n": 0}
+
+    def flaky(messages, defs, model=None, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ModelError("model 429: slow down", 429)
+        return Reply(text="recovered")
+
+    loop.BACKOFF = 1.0          # keep the test fast
+    assert run(s["id"], flaky) == "end_turn"
+    types = [e["type"] for e in log.read(s["id"])]
+    assert "session.status_rescheduled" in types
+    assert "session.error" not in types
+    assert calls["n"] == 2
+
+
+def test_exhausted_retries_end_the_session(agent):
+    from harness.client import ModelError
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "x"}])
+
+    def always_429(messages, defs, model=None, **kw):
+        raise ModelError("model 429", 429)
+
+    loop.BACKOFF = 1.0
+    assert run(s["id"], always_429) == "error"
+    err = [e for e in log.read(s["id"]) if e["type"] == "session.error"][-1]
+    assert err["payload"]["error"]["retry_status"]["type"] == "exhausted"
+
+
+def test_non_retryable_model_error_is_terminal(agent):
+    from harness.client import ModelError
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "x"}])
+
+    def bad_request(messages, defs, model=None, **kw):
+        raise ModelError("model 400: bad tool schema", 400)
+
+    assert run(s["id"], bad_request) == "error"
+    err = [e for e in log.read(s["id"]) if e["type"] == "session.error"][-1]
+    assert err["payload"]["error"]["retry_status"]["type"] == "terminal"
+
+
+def test_vanished_sandbox_terminates_rather_than_starting_an_empty_one(agent):
+    """The conversation survives, the files do not. Saying so beats silently
+    running on an empty box under a history that assumes otherwise."""
+    from sandbox import local
+    s = sessions.create(agent_id=agent["id"])
+    local.destroy(s["sandbox_id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "x"}])
+    assert worker.run_turn(s["id"]) == "error"
+    err = [e for e in log.read(s["id"]) if e["type"] == "session.error"][-1]
+    assert err["payload"]["error"]["type"] == "sandbox_unavailable"
+    assert sessions.get(s["id"])["status"] == "terminated"
+
+
+def test_heartbeat_holds_the_lease_through_a_slow_tool(agent):
+    """The bug this closes: emit() fires before a tool and after it, so a tool
+    outliving the lease let the sweeper reclaim the session mid-flight."""
+    import time
+    from runtime.worker import _Heartbeat
+    s = sessions.create(agent_id=agent["id"])
+    assert sessions.claim(s["id"], "slow-worker")
+    db.q("UPDATE sessions SET lease_expires = now() + interval '1 second' WHERE id = %s",
+         s["id"])
+    with _Heartbeat(s["id"], "slow-worker", 0.3):
+        time.sleep(1.6)                                   # outlives the original lease
+        assert not any(a["id"] == s["id"] for a in sessions.abandoned())
+    assert sessions.claim(s["id"], "thief") is False      # still held
+
+
+def test_interrupt_ends_the_turn_with_end_turn_then_drains_the_follow_up(agent, monkeypatch):
+    """Interrupt-then-redirect in one call, as the reference does it: the
+    interrupted period ends with end_turn -- no interrupt-specific reason -- and
+    the queued follow-up starts the next period."""
+    monkeypatch.setattr("harness.loop.client.call",
+                        lambda m, d, model=None, **k: Reply(text="ok"))
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "long job"}])
+    log.queue(s["id"], "user.interrupt")
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "instead do this"}])
+
+    assert worker.start_turn(s["id"])
+    worker.drive_and_drain(s["id"])
+
+    evs = log.read(s["id"])
+    types = [e["type"] for e in evs]
+    assert "user.interrupt" in types
+    idles = [e for e in evs if e["type"] == "session.status_idle"]
+    assert idles and all(i["payload"]["stop_reason"]["type"] == "end_turn" for i in idles)
+    assert log.pending(s["id"]) == []                     # the follow-up was drained
+    assert types.count("session.status_running") >= 2     # a second period ran
+
+
+def test_ui_read_side_contracts(client, agent):
+    """The three things the UI needs beyond the plain event wire."""
+    s = sessions.create(agent_id=agent["id"], title="ui")
+    log.append(s["id"], "session.usage", usage={"input_tokens": 5, "output_tokens": 2})
+    row = next(r for r in client.get("/v1/sessions").json()["data"] if r["id"] == s["id"])
+    assert row["agent_name"] == agent["name"]                       # no N+1 for a column
+    assert client.get("/v1/sessions?status=idle").json()["data"]     # status filter
+    e = client.get(f"/v1/sessions/{s['id']}/events?preview=1").json()["data"][0]
+    assert e["preview"] == "5 in / 2 out cumulative"                 # beats raw-JSON fallback

@@ -14,6 +14,7 @@ import urllib.request
 from dataclasses import dataclass, field
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
+RETRYABLE = {408, 409, 429, 500, 502, 503, 504}
 DEFAULT_MODEL = "meta/muse-spark-1.3-contributor"
 
 
@@ -27,6 +28,16 @@ def api_key() -> str:
     if not k:
         raise RuntimeError("no OpenRouter key: set OPENROUTER_API_KEY")
     return k
+
+
+class ModelError(RuntimeError):
+    """Carries whether retrying could help, so the layer above can decide
+    between `rescheduled` and a terminal `session.error`."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+        self.retryable = status in RETRYABLE if status else True
 
 
 @dataclass
@@ -82,7 +93,10 @@ def call(messages: list[dict], tools: list[dict], model: str = DEFAULT_MODEL,
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"model {e.code}: {e.read()[:300].decode(errors='replace')}") from None
+        raise ModelError(f"model {e.code}: {e.read()[:300].decode(errors='replace')}",
+                         e.code) from None
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise ModelError(f"model unreachable: {e}", None) from None
 
     choice = data["choices"][0]
     msg = choice.get("message", {})

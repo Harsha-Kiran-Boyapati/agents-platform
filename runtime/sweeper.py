@@ -39,3 +39,18 @@ def sweep() -> list[dict]:
         sessions.release(sid, "idle")
         out.append({"session_id": sid, "closed_tool_calls": closed})
     return out
+
+
+def run_forever(every: float = 10.0, stop: "threading.Event | None" = None) -> None:
+    """The loop that makes recovery actually happen. A sweeper nobody calls is a
+    function, not a safety net."""
+    import threading
+    import traceback
+    stop = stop or threading.Event()
+    while not stop.wait(every):
+        try:
+            for r in sweep():
+                print(f"[sweeper] recovered {r['session_id']} "
+                      f"(closed {r['closed_tool_calls']} tool calls)", flush=True)
+        except Exception:
+            traceback.print_exc()

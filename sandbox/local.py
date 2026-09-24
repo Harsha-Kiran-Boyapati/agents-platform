@@ -13,6 +13,23 @@ import tempfile
 ROOT = pathlib.Path(tempfile.gettempdir()) / "platform-sandboxes"
 
 
+MARKER = ".platform-sandbox"
+
+
+def provision(sandbox_id: str) -> str:
+    d = ROOT / sandbox_id
+    d.mkdir(parents=True, exist_ok=True)
+    (d / MARKER).write_text(sandbox_id)
+    return sandbox_id
+
+
+def alive(sandbox_id: str) -> bool:
+    """A sandbox can die independently of the session -- an E2B idle timeout, or
+    /tmp being swept. The marker distinguishes "our box" from an empty directory
+    that mkdir would happily recreate, which is what made the failure silent."""
+    return (ROOT / sandbox_id / MARKER).is_file()
+
+
 def ensure(sandbox_id: str) -> pathlib.Path:
     d = ROOT / sandbox_id
     d.mkdir(parents=True, exist_ok=True)

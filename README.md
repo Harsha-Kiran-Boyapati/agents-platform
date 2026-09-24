@@ -27,12 +27,17 @@ curl -sN localhost:8080/v1/sessions/$S/events/stream
 curl -s  localhost:8080/v1/sessions/$S/transcript | jq
 ```
 
+Open <http://127.0.0.1:8080> for the UI: **Agents** and **Sessions**, a
+transcript grouped by speaker with gap dividers, a composer, and an event
+inspector with a preview column.
+
 ## Layout
 
 Dependencies point **downward only**. Every arrow crossed the wrong way is
 the contract leaking.
 
 ```
+web/          the UI: two nav items, four screens, no build step
 api/          HTTP: routes, SSE           the surface
 runtime/      worker, sweeper             turn bracketing, lease, recovery
 harness/      loop, client, tools         PURE: events in, events out
@@ -83,5 +88,5 @@ path.
 ## Tests
 
 ```bash
-python -m pytest tests/ -q      # 17, no network: the model is stubbed
+python -m pytest tests/ -q      # 18, no network: the model is stubbed
 ```
