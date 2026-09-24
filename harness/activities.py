@@ -114,6 +114,10 @@ class FailTurnInput:
 class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_input_tokens: int = 0
+    cache_write_input_tokens: int = 0
+    active_seconds: float = 0.0
+    list_cost: dict = field(default_factory=dict)
 
 
 def _attempt() -> int:
@@ -256,7 +260,7 @@ def call_model(i: CallModelInput) -> ModelCallResult:
                 model_request_start_id=start["id"],
                 idempotency_key=i.idempotency_key, stop_reason=reply.stop_reason,
                 tool_use_event_ids=ids, model=reply.model, provider=reply.provider,
-                model_usage=dict(reply.usage))
+                generation_id=reply.generation_id, model_usage=dict(reply.usage))
     return ModelCallResult(stop_reason=reply.stop_reason, tool_use_event_ids=ids,
                            input_tokens=reply.usage.get("input_tokens", 0),
                            output_tokens=reply.usage.get("output_tokens", 0),
@@ -393,11 +397,27 @@ def _messages(agent: dict, events: list[dict]) -> list[dict]:
 
 
 def _totals(session_id: str) -> dict:
-    tin = tout = 0
-    for e in log.read(session_id, types=["span.model_request_end"]):
+    """Cumulative usage, recomputed from the log rather than incremented.
+
+    The whole log, not just the spans: `active_seconds` needs the session's
+    status bracket, and that is the billable runtime dimension.
+    """
+    from projections import cost
+
+    events = log.read(session_id)
+    tin = tout = cached = written = 0
+    for e in events:
+        if e["type"] != "span.model_request_end":
+            continue
         u = (e["payload"] or {}).get("model_usage") or {}
         tin += u.get("input_tokens", 0)
         tout += u.get("output_tokens", 0)
-    totals = {"input_tokens": tin, "output_tokens": tout}
+        cached += u.get("cached_input_tokens", 0)
+        written += u.get("cache_write_input_tokens", 0)
+    totals = {"input_tokens": tin, "output_tokens": tout,
+              "cache_read_input_tokens": cached,
+              "cache_write_input_tokens": written,
+              "active_seconds": float(cost.active_seconds(events)),
+              "list_cost": cost.as_money(cost.list_cost(events))}
     sessions.set_usage(session_id, totals)
     return totals

@@ -113,8 +113,10 @@ class Reply:
     tool_calls: list[dict] = field(default_factory=list)   # {call_id, name, input}
     stop_reason: str = "end_turn"                          # end_turn | tool_use | max_tokens
     usage: dict = field(default_factory=dict)
-    model: str = ""      # which model ACTUALLY answered, which routing makes
-    provider: str = ""   # unrecoverable from the agent snapshot
+    model: str = ""            # which model ACTUALLY answered, which routing makes
+    provider: str = ""         # unrecoverable from the agent snapshot
+    generation_id: str = ""    # the provider's handle, for reconciling our sum
+                               # against their invoice
 
 
 def _to_wire(messages: list[dict]) -> list[dict]:
@@ -149,16 +151,27 @@ def _to_wire(messages: list[dict]) -> list[dict]:
 
 
 def _usage(u: dict) -> dict:
-    """Keep the cache breakdown. Cached input is priced differently everywhere,
-    so a cost computed from prompt_tokens alone is overstated on every session
-    after the first request -- and the detail cannot be reconstructed later."""
+    """Keep the cache breakdown and, above all, the provider's own `cost`.
+
+    We do not price tokens ourselves. OpenRouter returns the exact USD it
+    charged for this request -- correct per provider, correct after a price
+    change, and correct when routing sent the request somewhere we did not
+    expect. A rates table of our own would be a second, staler answer to a
+    question the response already answers.
+
+    `cost` is carried as a STRING. It arrives as a JSON float (7.3e-06), and
+    money that round-trips through binary floating point stops adding up.
+    """
     d = u.get("prompt_tokens_details") or {}
     out = {"input_tokens": u.get("prompt_tokens", 0),
            "output_tokens": u.get("completion_tokens", 0)}
     for src, dst in (("cached_tokens", "cached_input_tokens"),
-                     ("cache_creation_tokens", "cache_creation_input_tokens")):
-        if d.get(src) or u.get(src):
-            out[dst] = d.get(src) or u.get(src)
+                     ("cache_write_tokens", "cache_write_input_tokens")):
+        if d.get(src):
+            out[dst] = d[src]
+    if u.get("cost") is not None:
+        out["cost"] = repr(u["cost"]) if isinstance(u["cost"], float) else str(u["cost"])
+        out["currency"] = "USD"
     return out
 
 
@@ -197,4 +210,5 @@ def call(messages: list[dict], tools: list[dict], model: str = DEFAULT_MODEL,
                  stop_reason="tool_use" if calls else stop,
                  usage=_usage(data.get("usage") or {}),
                  model=data.get("model") or model,
-                 provider=data.get("provider") or "")
+                 provider=data.get("provider") or "",
+                 generation_id=data.get("id") or "")

@@ -1,0 +1,86 @@
+"""What a session cost, in USD. A projection over the log, like every other.
+
+Two dimensions, following the reference, which bills Managed Agents on exactly
+these two: **tokens** at the model's rates, and **session runtime** at a flat
+rate per hour while the session is `running`.
+
+We do not price tokens ourselves. OpenRouter returns the USD it charged for
+each request and we record it on `span.model_request_end`; a rates table of our
+own would be a second, staler answer to a question the response already
+answers, and it would be wrong the moment routing sent a request to a provider
+we did not predict.
+
+Runtime is the part we do price, because nobody charges us for it directly --
+it is the sandbox, the worker and the database standing by.
+"""
+from __future__ import annotations
+
+from decimal import Decimal, ROUND_CEILING
+from datetime import datetime, timezone
+
+# The reference's runtime SKU, to the cent: $0.08 per session-hour, metered on
+# `running` status only. Idle, rescheduling and terminated do not accrue -- the
+# platform absorbs the wall-clock of its own retries.
+SESSION_HOUR_USD = Decimal("0.08")
+
+RUNNING, IDLE = "session.status_running", "session.status_idle"
+TERMINATED = "session.status_terminated"
+
+
+def model_cost(events: list[dict]) -> Decimal:
+    """What the providers charged, summed from what they told us."""
+    total = Decimal(0)
+    for e in events:
+        if e["type"] != "span.model_request_end":
+            continue
+        c = ((e["payload"] or {}).get("model_usage") or {}).get("cost")
+        if c is not None:
+            total += Decimal(str(c))
+    return total
+
+
+def active_seconds(events: list[dict], now: datetime | None = None) -> Decimal:
+    """Wall-clock time the SESSION spent running.
+
+    Measured on `created_at`, never `processed_at`. That column is a sequence
+    number wearing a timestamp -- under a burst it advances one microsecond per
+    event regardless of elapsed time -- and it looks enough like a clock that
+    billing on it would understate every busy session to near zero.
+
+    The session bracket is an aggregate over threads, so concurrent threads are
+    counted once, which is what the reference's `usage.active_seconds` means.
+    """
+    total, started = Decimal(0), None
+    for e in sorted(events, key=lambda e: e["created_at"]):
+        if e["type"] == RUNNING and started is None:
+            started = e["created_at"]
+        elif e["type"] in (IDLE, TERMINATED) and started is not None:
+            total += Decimal(str((e["created_at"] - started).total_seconds()))
+            started = None
+    if started is not None:                     # still running
+        now = now or datetime.now(timezone.utc)
+        total += Decimal(str((now - started).total_seconds()))
+    return total
+
+
+def runtime_cost(events: list[dict], now: datetime | None = None) -> Decimal:
+    return active_seconds(events, now) / Decimal(3600) * SESSION_HOUR_USD
+
+
+def list_cost(events: list[dict], now: datetime | None = None) -> Decimal:
+    return model_cost(events) + runtime_cost(events, now)
+
+
+def as_money(usd: Decimal) -> dict:
+    """The reference's shape: an integer minor unit as a string, plus a
+    currency. Cents, rounded up -- checked against two live sessions, where
+    $0.0073 came back as "1" and $0.0463 as "5".
+
+    A string, and integer cents, because money in a float stops adding up. The
+    exact value is summed first and rounded exactly once, here: rounding each
+    request to a cent would overcharge a $0.00004 call by three orders of
+    magnitude, which is why the reference puts `cost` on cumulative usage and
+    never on a single request.
+    """
+    cents = (usd * 100).quantize(Decimal(1), rounding=ROUND_CEILING)
+    return {"amount": str(int(cents)), "currency": "USD"}

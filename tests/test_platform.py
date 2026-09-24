@@ -969,3 +969,66 @@ def test_accepting_work_makes_the_session_running_in_the_response(client, agent)
     types = [e["type"] for e in client.get(
         f"/v1/sessions/{r.json()['id']}/events").json()["data"]]
     assert types.count("session.status_running") == 1     # claimed once, not twice
+
+
+# ---- cost (projections/cost.py)
+def test_cost_comes_from_the_provider_not_a_rates_table(agent):
+    """OpenRouter returns the USD it charged for each request. A rates table of
+    ours would be a second, staler answer -- and wrong the moment routing sends
+    a request somewhere we did not predict."""
+    from decimal import Decimal
+    from projections import cost
+    s = sessions.create(agent_id=agent["id"])
+    for c in ("7.3e-06", "0.000125"):
+        log.append(s["id"], "span.model_request_end", is_error=False,
+                   model_usage={"input_tokens": 9, "output_tokens": 32,
+                                "cost": c, "currency": "USD"})
+    assert cost.model_cost(log.read(s["id"])) == Decimal("7.3e-06") + Decimal("0.000125")
+
+
+def test_runtime_is_measured_on_created_at_not_processed_at(agent):
+    """processed_at is a sequence number wearing a timestamp -- under a burst it
+    advances a microsecond per event however long the work took. Billing the
+    runtime dimension on it would understate every busy session to near zero."""
+    from datetime import timedelta
+    from decimal import Decimal
+    from projections import cost
+    s = sessions.create(agent_id=agent["id"])
+    a = log.append(s["id"], "session.status_running")
+    for _ in range(20):                       # a burst: microseconds apart in order
+        log.append(s["id"], "agent.thinking")
+    b = log.append(s["id"], "session.status_idle", stop_reason={"type": "end_turn"})
+    # the events really were writtenmicro apart in processed_at terms
+    assert (b["processed_at"] - a["processed_at"]) < timedelta(seconds=1)
+
+    db.q("""UPDATE events SET created_at = created_at - interval '90 seconds'
+            WHERE id = %s""", a["id"])
+    secs = cost.active_seconds(log.read(s["id"]))
+    assert 89 < secs < 92                      # real elapsed time, not the sequence
+    # $0.08 per session-hour, following the reference's runtime SKU
+    assert cost.runtime_cost(log.read(s["id"])) == secs / Decimal(3600) * Decimal("0.08")
+
+
+def test_money_is_integer_cents_rounded_up_as_the_reference_reports_it(agent):
+    """Checked against two live sessions: $0.0073 came back as "1" and $0.0463
+    as "5". Rounded once over the total -- rounding each request to a cent would
+    overcharge a $0.00004 call by three orders of magnitude."""
+    from decimal import Decimal
+    from projections import cost
+    assert cost.as_money(Decimal("0.0073")) == {"amount": "1", "currency": "USD"}
+    assert cost.as_money(Decimal("0.046333")) == {"amount": "5", "currency": "USD"}
+    assert cost.as_money(Decimal("0")) == {"amount": "0", "currency": "USD"}
+
+
+def test_session_usage_carries_cost_and_runtime(agent):
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    priced = stub(Reply(text="ok", usage={"input_tokens": 9, "output_tokens": 32,
+                                          "cached_input_tokens": 4,
+                                          "cost": "7.3e-06", "currency": "USD"}))
+    assert run(s["id"], priced) == "end_turn"
+    u = [e for e in log.read(s["id"]) if e["type"] == "session.usage"][-1]["payload"]["usage"]
+    assert u["input_tokens"] == 9 and u["output_tokens"] == 32
+    assert u["cache_read_input_tokens"] == 4
+    assert u["list_cost"]["currency"] == "USD"
+    assert "active_seconds" in u
