@@ -232,3 +232,35 @@ hold at 260 and 720 so the transcript can never be squeezed out of existence.
 
 Still not copied: the thread activity timeline (the coloured strip with the
 time tooltip). P6, with per-thread tabs.
+
+## Round 7 — one box per model request
+
+The console draws a border around each model-request cycle in the event list,
+so a turn's machinery reads as a unit and the session's lifecycle events sit
+outside it. The rule, derived from the console's own ordering and then checked
+against our log:
+
+- a group opens at `span.model_request_start`
+- it absorbs the `span.*` and `agent.*` events that request produced
+- it closes at the next request start, or at any `user.*` / `session.*` event,
+  because those are the session talking rather than the request
+
+Run over a real session it reproduces the console's shape exactly: 12 groups,
+every one beginning at a request start, no lifecycle event inside any of them,
+36 rows left at the top level.
+
+Grouping is suppressed whenever a type filter is on. A filtered list has holes
+in every cycle, so the boxes would be drawing a structure that is no longer
+there.
+
+### The resize clamp was only half a clamp
+
+Testing the grouping at a 720px panel showed the bug the previous round left:
+the width was clamped to the panel's own bounds, so a wide drag squeezed the
+transcript to ~130px and the toolbar collided with the tab strip. The panel now
+also yields to a minimum for the transcript, and a width stored on a wide
+window is re-clamped on mount and on resize rather than stranding the
+transcript on a narrow one.
+
+Not copied, deliberately: the thread activity timeline. It is the multiagent
+view and waits for P6.
