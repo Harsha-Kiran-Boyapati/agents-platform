@@ -16,12 +16,23 @@ and what is next — do not rely on a task list surviving.
 
 ## Next, in order
 
+**P5 is done** (2026-09-24, second session): agent `update` with no-op
+detection, `409` on a stale version, `GET /v1/agents/{id}/versions`,
+`POST /v1/agents/{id}/archive`, and cursor pagination wired into all three
+list endpoints. See the "Pagination, as built" section of `API.md` for the
+envelope and the two named divergences. 78 tests.
+
+Because two sessions are working this branch at once, the split that avoided
+collisions was: **anything needing `step()` is the harness session's** (P4's
+gate, P6's delegation); **`store/` and `api/` are this one's**.
+
 1. **P4 — the gate.** `always_ask` policies, `requires_action` with its
    `event_ids` worklist, `user.tool_confirmation`. The UI needs an
    approve/deny affordance bound to those ids, and the worklist means
    answering one re-emits idle with the remainder.
-2. **P5 — agent versions and overrides.** Unlocks the UI's version
-   selector.
+2. ~~P5 — agent versions.~~ Done. **Overrides** are still partial:
+   `resolve` applies them at session creation, but there is no endpoint to
+   change `agent.tools` on a running session, which `API.md` says P2 owes.
 3. **P6 — threads and multiagent.** `session_threads` rows, delegation,
    cross-posting. The inspector's threads tab already renders them.
 4. **E2B** in place of `sandbox/local.py` — one file, by design.

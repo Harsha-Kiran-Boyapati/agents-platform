@@ -549,3 +549,39 @@ them encoded a concept ("turn") that does not exist.
 skills, vaults, memory stores, webhooks, scheduled deployments and
 deployment runs, files, outcome evaluation, advisors, self-hosted
 environments, dreams. Columns absent, not stubbed.
+
+## Pagination, as built
+
+Every list endpoint takes `limit`, `order` and `after`, and returns the same
+envelope:
+
+```json
+{"data": [...], "next_page": "page_eyJvIjoi…", "prev_page": null,
+ "has_more": true}
+```
+
+- **Keyset, not OFFSET**, on `(created_at, id)` — or `(processed_at, id)` for
+  events. Ids are random uuids, so the timestamp alone is not a total order;
+  a tie straddling a page boundary drops or repeats the tied rows. `tests/
+  test_pagination.py::test_a_tie_on_created_at_loses_nobody` forces the tie.
+- **Cursors carry their order.** Reusing a `desc` cursor under `order=asc` is a
+  400, because the alternative is a page that overlaps the previous one.
+- **`limit` is clamped, not rejected** (max 200). `limit=0` or a non-integer is
+  a 400.
+- **Events exclude unprocessed rows.** `processed_at: null` means never
+  happened, so there is no position for a cursor to point at.
+
+Two named divergences from the reference:
+
+- **`prev_page` is always null.** Backward paging needs the query run in the
+  inverted order and nothing consumes it yet.
+- The no-op-update and 409 semantics below are **reasoned from this document,
+  not observed against the live API** — `ANTHROPIC_API_KEY` was unavailable
+  when they were built. They are the first thing to re-check.
+
+### `POST /v1/agents/{id}`
+
+Mints a new version only when `model`, `system`, `description`, `tools` or
+`metadata` actually differ from the current version. `name` lives on the agent
+row and never mints one. `version`, if sent, is a precondition: a mismatch is
+`409` with `current_version` in the body.
