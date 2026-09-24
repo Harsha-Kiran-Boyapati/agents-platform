@@ -34,7 +34,9 @@ def _fold_compaction(events: list[dict]) -> list[dict]:
     marks = [e for e in events if e["type"] == COMPACTED and e.get("processed_at")]
     if not marks:
         return events
-    mark = marks[-1]
+    # by processed_at, not list position: taking marks[-1] assumed the caller
+    # passed events in order, which only log.read() guarantees
+    mark = max(marks, key=lambda e: e["processed_at"])
     through = (mark["payload"] or {}).get("through_event_id")
     ids = [e["id"] for e in events]
     if through not in ids:

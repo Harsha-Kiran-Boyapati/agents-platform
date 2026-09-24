@@ -530,3 +530,95 @@ def test_summarisation_is_tier_two_once_there_is_nothing_left_to_clear(agent):
                           emit=lambda t, **p: log.append(s["id"], t, **p),
                           model_call=summariser)
     assert tier == "summarised" and calls["n"] == 1
+
+
+def test_compacting_twice_folds_against_the_already_folded_head(agent):
+    """The projection oscillates; the log only grows. And a second summary is
+    built from the first summary plus what followed -- not from the raw history
+    again, which would re-pay for tokens already paid for."""
+    from harness import compact
+    s = sessions.create(agent_id=agent["id"])
+    emit = lambda t, **p: log.append(s["id"], t, **p)      # noqa: E731
+    A = dict(agent, model={"id": "m"})
+
+    _long_history(s["id"], 8)
+    compact.compact(agent=A, events=log.read(s["id"]), emit=emit,
+                    model_call=lambda m, d, model=None, **k: Reply(text="SUMMARY-1"))
+    after_one = len(to_messages(agent, log.read(s["id"])))
+
+    _long_history(s["id"], 8)
+    seen = {}
+
+    def summariser(msgs, d, model=None, **k):
+        seen["head"] = str(msgs)
+        return Reply(text="SUMMARY-2")
+
+    rows_before = len(log.read(s["id"]))
+    compact.compact(agent=A, events=log.read(s["id"]), emit=emit, model_call=summariser)
+    msgs = to_messages(agent, log.read(s["id"]))
+
+    assert "SUMMARY-1" in seen["head"]                  # summarised the folded head
+    assert len(msgs) <= after_one + 1                   # projection back down
+    assert len(log.read(s["id"])) > rows_before         # log grew
+    assert "SUMMARY-2" in str(msgs) and "SUMMARY-1" not in str(msgs)
+    assert "ask 0" in str(log.read(s["id"]))            # raw history still queryable
+
+
+def test_fold_picks_the_latest_mark_regardless_of_list_order(agent):
+    from harness import compact
+    s = sessions.create(agent_id=agent["id"])
+    emit = lambda t, **p: log.append(s["id"], t, **p)    # noqa: E731
+    A = dict(agent, model={"id": "m"})
+    _long_history(s["id"], 8)
+    compact.compact(agent=A, events=log.read(s["id"]), emit=emit,
+                    model_call=lambda m, d, model=None, **k: Reply(text="OLD"))
+    _long_history(s["id"], 8)
+    compact.compact(agent=A, events=log.read(s["id"]), emit=emit,
+                    model_call=lambda m, d, model=None, **k: Reply(text="NEW"))
+    shuffled = list(reversed(log.read(s["id"])))         # hostile ordering
+    assert "NEW" in str(to_messages(agent, shuffled))
+
+
+# ---- read paths: the compaction boundary is also a read boundary
+def test_read_for_model_is_equivalent_to_reading_everything(agent):
+    """The optimisation must be invisible. If narrowing the read changed the
+    projection, it would be a correctness bug wearing a performance costume."""
+    from harness import compact
+    s = sessions.create(agent_id=agent["id"])
+    emit = lambda t, **p: log.append(s["id"], t, **p)      # noqa: E731
+    _long_history(s["id"], 10)
+    compact.compact(agent=dict(agent, model={"id": "m"}), events=log.read(s["id"]),
+                    emit=emit, model_call=lambda m, d, model=None, **k: Reply(text="S"))
+    _long_history(s["id"], 3)
+
+    assert to_messages(agent, log.read_for_model(s["id"])) == \
+           to_messages(agent, log.read(s["id"]))
+
+
+def test_read_for_model_narrows_only_after_a_compaction(agent):
+    from harness import compact
+    s = sessions.create(agent_id=agent["id"])
+    _long_history(s["id"], 8)
+    assert len(log.read_for_model(s["id"])) == len(log.read(s["id"]))
+
+    compact.compact(agent=dict(agent, model={"id": "m"}), events=log.read(s["id"]),
+                    emit=lambda t, **p: log.append(s["id"], t, **p),
+                    model_call=lambda m, d, model=None, **k: Reply(text="S"))
+    assert len(log.read_for_model(s["id"])) < len(log.read(s["id"]))
+
+
+def test_totals_are_summed_in_sql(agent):
+    s = sessions.create(agent_id=agent["id"])
+    for _ in range(5):
+        log.append(s["id"], "span.model_request_end",
+                   model_usage={"input_tokens": 100, "output_tokens": 7})
+    assert log.totals(s["id"]) == {"input_tokens": 500, "output_tokens": 35}
+
+
+def test_read_after_cursor_is_incremental(agent):
+    s = sessions.create(agent_id=agent["id"])
+    _long_history(s["id"], 5)
+    all_ = log.read(s["id"])
+    tail = log.read(s["id"], after=all_[3]["processed_at"])
+    assert len(tail) == len(all_) - 4
+    assert tail[0]["id"] == all_[4]["id"]

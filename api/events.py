@@ -63,13 +63,15 @@ async def stream(request: Request):
     sid = request.path_params["id"]
 
     async def gen():
-        seen: set[str] = set()
+        # tail from a cursor. Re-reading the whole log each poll and filtering
+        # client-side made the stream's cost grow with the session's length.
+        cursor = None
         idle_rounds = 0
         while not await request.is_disconnected():
-            evs = await asyncio.to_thread(log.read, sid)
-            fresh = [e for e in evs if e["id"] not in seen and e["processed_at"]]
+            fresh = await asyncio.to_thread(
+                lambda: [e for e in log.read(sid, after=cursor) if e["processed_at"]])
             for e in fresh:
-                seen.add(e["id"])
+                cursor = e["processed_at"]
                 yield {"event": e["type"], "data": J(event_json(e)).render(event_json(e)).decode()}
             s = await asyncio.to_thread(sessions.get, sid)
             idle_rounds = idle_rounds + 1 if (s and s["status"] != "running" and not fresh) else 0

@@ -49,9 +49,12 @@ def pending(session_id: str) -> list[dict]:
 
 
 def read(session_id: str, *, thread_id: str | None = None, types: list[str] | None = None,
-         processed_only: bool = False, order: str = "asc", limit: int | None = None) -> list[dict]:
+         processed_only: bool = False, order: str = "asc", limit: int | None = None,
+         after=None) -> list[dict]:
     sql = ["SELECT * FROM events WHERE session_id = %s"]
     args: list[Any] = [session_id]
+    if after is not None:
+        sql.append("AND processed_at > %s"); args.append(after)
     if thread_id:
         sql.append("AND thread_id = %s"); args.append(thread_id)
     if types:
@@ -74,3 +77,37 @@ def unanswered_tool_uses(session_id: str) -> list[dict]:
                            AND r.type = 'agent.tool_result'
                            AND r.payload->>'tool_use_id' = e.id)
            ORDER BY e.processed_at""", session_id)
+
+
+def read_for_model(session_id: str) -> list[dict]:
+    """The events the model path needs -- from the last compaction onward.
+
+    Everything before `through_event_id` is folded into the summary anyway, so
+    reading it only to discard it is waste that grows with the session. The
+    compaction boundary is a read boundary as well as a projection one.
+
+    Other readers (the trace, the transcript, the operator) still want the whole
+    log, which is the point of keeping it.
+    """
+    mark = db.one("""SELECT processed_at FROM events
+                     WHERE session_id = %s AND type = 'agent.thread_context_compacted'
+                       AND processed_at IS NOT NULL
+                     ORDER BY processed_at DESC LIMIT 1""", session_id)
+    if not mark:
+        return read(session_id)
+    rows = db.q("""SELECT * FROM events WHERE session_id = %s
+                   AND (processed_at >= %s OR processed_at IS NULL)
+                   ORDER BY processed_at ASC NULLS LAST""",
+                session_id, mark["processed_at"])
+    return rows
+
+
+def totals(session_id: str) -> dict:
+    """Summed in SQL. Pulling every span row back to add two integers was a
+    second full scan per turn."""
+    r = db.one("""SELECT
+            COALESCE(SUM((payload->'model_usage'->>'input_tokens')::int), 0)  AS input_tokens,
+            COALESCE(SUM((payload->'model_usage'->>'output_tokens')::int), 0) AS output_tokens
+          FROM events
+          WHERE session_id = %s AND type = 'span.model_request_end'""", session_id)
+    return {"input_tokens": r["input_tokens"], "output_tokens": r["output_tokens"]}
