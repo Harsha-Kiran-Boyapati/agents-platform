@@ -212,6 +212,35 @@ get called, what they cost, how often a gate is denied.
 Later, if it earns it: `to_otel(events)` is a third projection, and the
 same purity argument applies. Not now.
 
+## Built
+
+All of the above is implemented and tested offline (`tests/test_platform.py`):
+
+- **The lease**, claimed with one conditional `UPDATE`, plus a `_Heartbeat`
+  context manager that holds it across a slow tool. Without the heartbeat a
+  tool outliving the lease let the sweeper reclaim a live session mid-flight.
+- **The sweeper**, running on a background thread from app startup: it finds
+  expired leases, closes dangling `agent.tool_use` events at-most-once, emits
+  `session.status_rescheduled`, and hands the session back.
+- **Model retries.** A retryable status backs off and retries, and the
+  interruption is visible in the log as `session.status_rescheduled` rather
+  than hidden. Exhausting retries ends the session with
+  `retry_status: exhausted`; a non-retryable status is `terminal` immediately.
+- **Interrupts.** A queued `user.interrupt` is *not* applied with the rest of
+  the input — applying it up front consumed it before the loop could see it,
+  merging the follow-up into the same period. It stays queued until the loop
+  reaches a safe point, then ends that period with `end_turn` (no
+  interrupt-specific reason, as the reference does) and the follow-up starts
+  the next period. `drive_and_drain` does interrupt-then-redirect in one call.
+- **A vanished sandbox** terminates the session with
+  `error.type: sandbox_unavailable` instead of silently starting an empty box
+  under a history that assumes otherwise.
+
+One bug worth recording: that sandbox path originally `return`ed from inside
+the `try`, so the `finally` ran its normal-completion branch and reset the
+status to `idle` moments after setting it to `terminated`. The check now sits
+above the `try`.
+
 ## What this adds to the phases
 
 - **P1** — the lease. Correctness, not operations.

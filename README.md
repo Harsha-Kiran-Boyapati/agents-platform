@@ -52,6 +52,11 @@ is; `runtime/` is the only place that knows both. The module imports nothing
 from the repo root, which is why `06-platform/harness/` can share a name with
 the repo's `harness/` harmlessly.
 
+## What works
+
+P1 (agents, sessions, the log, the loop, the API, the UI) and most of P3
+(interrupt, retries, lifecycle, recovery).
+
 ## What P1 does
 
 Create an agent → create a session → send `user.message` → a hand-rolled loop
@@ -88,5 +93,5 @@ path.
 ## Tests
 
 ```bash
-python -m pytest tests/ -q      # 18, no network: the model is stubbed
+python -m pytest tests/ -q      # 24, no network: the model is injectable
 ```

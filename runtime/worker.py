@@ -70,9 +70,9 @@ def start_turn(session_id: str) -> bool:
     return sessions.claim(session_id, OWNER)
 
 
-def run_turn(session_id: str) -> str:
+def run_turn(session_id: str, model_call=None) -> str:
     """Claim and drive. Used directly by tests and the sweeper."""
-    return drive(session_id) if start_turn(session_id) else "busy"
+    return drive(session_id, model_call) if start_turn(session_id) else "busy"
 
 
 def _apply_input(session_id: str, tid: str) -> None:
@@ -99,23 +99,28 @@ def _claim_interrupt(session_id: str, tid: str) -> bool:
     return False
 
 
-def drive_and_drain(session_id: str, max_turns: int = 10) -> str:
+def drive_and_drain(session_id: str, max_turns: int = 10, model_call=None) -> str:
     """Drive the claimed turn, then keep going while input is still queued.
 
     This is what makes interrupt-then-redirect work in one call: the interrupt
     ends the turn, and the follow-up message -- queued behind it -- starts the
     next one.
     """
-    stop = drive(session_id)
+    stop = drive(session_id, model_call)
     for _ in range(max_turns - 1):
         if not start_turn(session_id):
             break
-        stop = drive(session_id)
+        stop = drive(session_id, model_call)
     return stop
 
 
-def drive(session_id: str) -> str:
-    """Advance a claimed session to idle. Assumes the lease is already held."""
+def drive(session_id: str, model_call=None) -> str:
+    """Advance a claimed session to idle. Assumes the lease is already held.
+
+    `model_call` is injected so the whole worker -- lease, bracketing, interrupt
+    draining, recovery -- is testable without the network. A test that drives a
+    real model is testing the model's mood, not the worker.
+    """
     s = sessions.get(session_id)
     thread = sessions.primary_thread(session_id)
     tid = thread["id"]
@@ -158,8 +163,9 @@ def drive(session_id: str) -> str:
             return interrupted["hit"]
 
         with _Heartbeat(session_id, OWNER, sessions.LEASE_SECONDS / 3):
+            kw = {"model_call": model_call} if model_call else {}
             stop = loop.step(agent=agent, events=log.read(session_id),
-                             tools=_tools_for(s), emit=emit, interrupted=check)
+                             tools=_tools_for(s), emit=emit, interrupted=check, **kw)
     except Exception as e:
         stop = "error"
         emit("session.error", error={"type": "worker_failed", "message": str(e)[:500],

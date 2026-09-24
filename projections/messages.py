@@ -10,6 +10,8 @@ Three rules the reference forced (docs/VERIFICATION.md):
 """
 from __future__ import annotations
 
+COMPACTED = "agent.thread_context_compacted"
+
 ROLE = {
     "user.message": "user",
     "agent.message": "assistant",
@@ -18,7 +20,38 @@ ROLE = {
 }
 
 
+def _fold_compaction(events: list[dict]) -> list[dict]:
+    """Collapse everything a compaction event covers into its summary.
+
+    The log is immutable, so compaction appends rather than rewrites: only the
+    projection narrows. The dropped turns stay in the table, which is what makes
+    "why did it forget that" a query instead of a mystery.
+
+    The last compaction wins -- a later one subsumes an earlier one.
+    """
+    marks = [e for e in events if e["type"] == COMPACTED and e.get("processed_at")]
+    if not marks:
+        return events
+    mark = marks[-1]
+    through = (mark["payload"] or {}).get("through_event_id")
+    ids = [e["id"] for e in events]
+    if through not in ids:
+        return events
+    cut = ids.index(through)
+    p = mark["payload"] or {}
+    blocks = []
+    if p.get("original_task"):        # pinned verbatim; summaries drift from it
+        blocks.append({"type": "text",
+                       "text": f"[original request] {p['original_task']}"})
+    blocks += p.get("content", [])
+    summary = {"id": mark["id"], "type": "user.message",
+               "processed_at": mark["processed_at"], "payload": {"content": blocks}}
+    tail = [e for e in events[cut + 1:] if e["type"] != COMPACTED]
+    return [summary] + tail
+
+
 def to_messages(agent: dict, events: list[dict]) -> list[dict]:
+    events = _fold_compaction(events)
     msgs: list[dict] = []
     if agent.get("system"):
         msgs.append({"role": "system", "content": agent["system"]})

@@ -17,7 +17,7 @@ from typing import Callable
 
 from projections import messages as projection
 
-from . import client
+from . import client, compact
 from .tools import ToolRegistry
 
 MAX_STEPS = 8        # a turn that wants more than this is looping
@@ -41,6 +41,10 @@ def step(*, agent: dict, events: list[dict], tools: ToolRegistry,
     for _ in range(MAX_STEPS):
         if interrupted():
             return "interrupted"
+        if compact.should_compact(agent, events):
+            mark = compact.compact(agent=agent, events=events, emit=emit, model_call=call)
+            if mark:
+                events.append(mark)   # so to_messages below actually folds it
         msgs = projection.to_messages(agent, events)
         emit("span.model_request_start")
         reply = None
@@ -49,6 +53,15 @@ def step(*, agent: dict, events: list[dict], tools: ToolRegistry,
                 reply = call(msgs, defs, model=agent["model"]["id"])
                 break
             except Exception as e:
+                # a context overflow is not retryable as-is, but it IS fixable:
+                # compact and try the smaller request rather than dying
+                if getattr(e, "overflow", False) and attempt < MAX_ATTEMPTS:
+                    mark = compact.compact(agent=agent, events=events, emit=emit,
+                                           model_call=call)
+                    if mark:
+                        events.append(mark)
+                        msgs = projection.to_messages(agent, events)
+                        continue
                 retryable = getattr(e, "retryable", False)
                 last = attempt == MAX_ATTEMPTS
                 if retryable and not last:

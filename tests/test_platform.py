@@ -320,7 +320,10 @@ def test_interrupt_ends_the_turn_with_end_turn_then_drains_the_follow_up(agent, 
     log.queue(s["id"], "user.message", content=[{"type": "text", "text": "instead do this"}])
 
     assert worker.start_turn(s["id"])
-    worker.drive_and_drain(s["id"])
+    # stubbed: this asserts interrupt semantics, not the model's mood. Driving a
+    # real model here made the run flaky -- a turn that hit MAX_STEPS ended with
+    # max_steps_reached and failed the end_turn assertion.
+    worker.drive_and_drain(s["id"], model_call=stub(Reply(text="ok")))
 
     evs = log.read(s["id"])
     types = [e["type"] for e in evs]
@@ -340,3 +343,120 @@ def test_ui_read_side_contracts(client, agent):
     assert client.get("/v1/sessions?status=idle").json()["data"]     # status filter
     e = client.get(f"/v1/sessions/{s['id']}/events?preview=1").json()["data"][0]
     assert e["preview"] == "5 in / 2 out cumulative"                 # beats raw-JSON fallback
+
+
+# ---- compaction (docs/HARNESS.md, docs/RUNTIME.md §3)
+def _long_history(sid, n=10):
+    for i in range(n):
+        log.append(sid, "user.message", content=[{"type": "text", "text": f"ask {i}"}])
+        log.append(sid, "agent.message", content=[{"type": "text", "text": f"answer {i}"}])
+
+
+def test_compaction_trigger_reads_tokens_from_the_log_not_a_tokenizer(agent):
+    """The last span carries exactly what the provider counted, so the trigger
+    reads a fact instead of estimating."""
+    from harness import compact
+    s = sessions.create(agent_id=agent["id"])
+    a = dict(agent, model={"id": "m", "context_window": 1000})
+    assert compact.should_compact(a, log.read(s["id"])) is False
+    log.append(s["id"], "span.model_request_end",
+               model_usage={"input_tokens": 900, "output_tokens": 5})
+    assert compact.last_request_tokens(log.read(s["id"])) == 900
+    assert compact.should_compact(a, log.read(s["id"])) is True
+
+
+def test_compaction_appends_and_the_projection_narrows(agent):
+    """The log is immutable: compaction adds an event, and only to_messages
+    shrinks. The dropped turns stay queryable."""
+    from harness import compact
+    s = sessions.create(agent_id=agent["id"])
+    _long_history(s["id"], 10)
+    before = log.read(s["id"])
+    long_msgs = to_messages(agent, before)
+
+    mark = compact.compact(agent=dict(agent, model={"id": "m"}), events=before,
+                           emit=lambda t, **p: log.append(s["id"], t, **p),
+                           model_call=lambda m, d, model=None, **k: Reply(text="SUMMARY"))
+    assert mark is not None
+
+    after = log.read(s["id"])
+    assert len(after) > len(before)                   # history grew, not shrank
+    short = to_messages(agent, after)
+    assert len(short) < len(long_msgs)                # the projection narrowed
+    assert "SUMMARY" in str(short)
+    assert "[original request] ask 0" in str(short)   # first ask pinned verbatim
+    assert "answer 3" not in str(short)               # mid-history folded away
+    assert "ask 9" in str(short)                      # tail kept verbatim
+    assert any(e["type"] == "agent.thread_context_compacted" for e in after)
+    assert "ask 0" in str(after)                      # still in the table
+
+
+def test_overflow_error_compacts_and_retries_instead_of_dying(agent, monkeypatch):
+    """A context overflow is a 400 -- not retryable as-is, but fixable."""
+    from harness.client import ModelError
+    s = sessions.create(agent_id=agent["id"])
+    _long_history(s["id"], 8)
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    calls = {"n": 0}
+
+    def overflowing(messages, defs, model=None, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ModelError("model 400: prompt is too long for this model", 400)
+        return Reply(text="fits now")
+
+    assert run(s["id"], overflowing) == "end_turn"
+    types = [e["type"] for e in log.read(s["id"])]
+    assert "agent.thread_context_compacted" in types
+    assert "session.error" not in types
+    assert calls["n"] >= 2
+
+
+def test_overflow_is_distinguished_from_an_ordinary_400():
+    from harness.client import ModelError
+    assert ModelError("model 400: prompt is too long", 400).overflow is True
+    assert ModelError("model 400: bad tool schema", 400).overflow is False
+    assert ModelError("model 429: slow down", 429).retryable is True
+
+
+def test_compaction_never_orphans_a_tool_result(agent):
+    """Cutting between a tool_use and its result leaves the tail beginning with
+    an unanswered result, which both wire formats reject."""
+    from harness import compact
+    s = sessions.create(agent_id=agent["id"])
+    for i in range(6):
+        log.append(s["id"], "user.message", content=[{"type": "text", "text": f"q{i}"}])
+        use = log.append(s["id"], "agent.tool_use", name="bash",
+                         input={"command": f"echo {i}"}, call_id=f"c{i}")
+        log.append(s["id"], "agent.tool_result", tool_use_id=use["id"], call_id=f"c{i}",
+                   is_error=False, content=[{"type": "text", "text": str(i)}])
+    mark = compact.compact(agent=dict(agent, model={"id": "m"}), events=log.read(s["id"]),
+                           emit=lambda t, **p: log.append(s["id"], t, **p),
+                           model_call=lambda m, d, model=None, **k: Reply(text="S"))
+    assert mark is not None
+    msgs = to_messages(agent, log.read(s["id"]))
+    # every tool_result in the projection has its tool_use in an earlier message
+    uses, results = set(), []
+    for m in msgs:
+        if not isinstance(m["content"], list):
+            continue
+        for b in m["content"]:
+            if b["type"] == "tool_use":
+                uses.add(b["call_id"])
+            elif b["type"] == "tool_result":
+                results.append(b["call_id"])
+    assert results and all(r in uses for r in results), "orphaned tool_result"
+
+
+def test_compaction_pins_the_original_request(agent):
+    from harness import compact
+    s = sessions.create(agent_id=agent["id"])
+    log.append(s["id"], "user.message",
+               content=[{"type": "text", "text": "build me a parser for RFC 5322"}])
+    _long_history(s["id"], 9)
+    compact.compact(agent=dict(agent, model={"id": "m"}), events=log.read(s["id"]),
+                    emit=lambda t, **p: log.append(s["id"], t, **p),
+                    model_call=lambda m, d, model=None, **k: Reply(text="drifted summary"))
+    flat = str(to_messages(agent, log.read(s["id"])))
+    assert "RFC 5322" in flat          # survives the fold verbatim
+    assert "drifted summary" in flat

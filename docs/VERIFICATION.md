@@ -39,6 +39,12 @@ sweeper closing a dangling `tool_use` at-most-once, transcript grouping,
 synthesised tool spans with unclosed-span reporting, and a flat event wire
 shape carrying no storage keys.
 
+Also built and tested: the lease heartbeat, the background sweeper, model
+retry with `session.status_rescheduled` / `exhausted` / `terminal`,
+interrupt-then-redirect in one call, and `sandbox_unavailable` termination.
+The worker takes an injectable `model_call`, so all of it is tested offline —
+a test that drives a real model is testing the model's mood, not the worker.
+
 Verified live against the real model as well: `POST /v1/sessions` with
 `initial_events` returns **running**, SSE streams 13 events to
 `session.status_idle`, and a second turn answers from the log alone.

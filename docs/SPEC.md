@@ -290,7 +290,7 @@ good.
 - **P2 — many turns.** The session idles and wakes. `to_messages()`
   rebuilds the model's input from the log alone — where the
   events-are-the-state decision either holds or doesn't.
-- **P3 — interrupt and lifecycle.** `user.interrupt`, the full status
+- **P3 — interrupt and lifecycle. BUILT.** `user.interrupt`, the full status
   set, `session.error`.
 - **P4 — the gate.** Permission policies, `requires_action` and its
   `event_ids` worklist, `user.tool_confirmation`. The durable pause

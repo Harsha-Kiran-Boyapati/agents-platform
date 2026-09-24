@@ -38,6 +38,11 @@ class ModelError(RuntimeError):
         super().__init__(message)
         self.status = status
         self.retryable = status in RETRYABLE if status else True
+        low = message.lower()
+        # fixable by compacting, unlike other 400s
+        self.overflow = any(k in low for k in
+                            ("context_length", "context length", "too many tokens",
+                             "maximum context", "prompt is too long"))
 
 
 @dataclass
