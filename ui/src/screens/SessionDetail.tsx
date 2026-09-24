@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react'
 import { type Ev, ago, api, dur, num, stamp } from '../api'
 import { go, useLoad, useResizable, useSessionStream } from '../hooks'
-import { Actions, Chip, CopyId, Crumbs, Empty, FormDialog, Pill, Tile } from '../ui'
+import { IClock, ITimer, ITokens } from '../icons'
+import { Actions, Chip, Crumbs, Empty, FormDialog, Pill, Stat } from '../ui'
 import { Inspector } from './Inspector'
 import { Transcript } from './Transcript'
 
@@ -70,51 +71,42 @@ export function SessionDetail({ id }: { id: string }) {
     <>
       <Crumbs trail={[['Sessions', '#/sessions'], [s.id, null]]} />
 
-      <div className="page" style={{ marginBottom: 6 }}>
-        <div style={{ minWidth: 0 }}>
-          <div className="row">
-            {/* the id is mono, a name the person typed is not */}
-            <h1 className={s.title ? '' : 'mono'} style={{ fontSize: s.title ? 22 : 18 }}>
-              {s.title || s.id}</h1>
-            <Pill status={s.archived_at ? 'archived' : s.status} />
-          </div>
-          <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
-            <CopyId id={s.id} />
-            <Chip onClick={() => go(`#/agents/${s.agent_snapshot.id}`)}
-                  title="Open this agent">{s.agent_snapshot.name}</Chip>
-            {s.sandbox_id && <Chip title="Sandbox this session owns">{s.sandbox_id}</Chip>}
-          </div>
-        </div>
-        <div className="row">
-          {s.status === 'running' && (
-            <button onClick={async () => { await api.interrupt(id); refresh() }}>Interrupt</button>
-          )}
-          <FormDialog
-            trigger={<button className="ghost">Rename</button>}
-            title="Rename session" cta="Save"
-            fields={[{ key: 'title', label: 'Name', ph: s.title || 'what this run is for' }]}
-            submit={async v => { await api.updateSession(id, { title: v.title || null }) }}
-            onDone={refresh} />
-          <Actions trigger={<button className="ghost">Actions</button>} items={[
-            { label: 'Copy ID', run: () => navigator.clipboard?.writeText(s.id) },
-            { label: 'Copy transcript', run: () =>
-                navigator.clipboard?.writeText(JSON.stringify(blocks ?? [], null, 2)) },
-            { label: 'Archive', disabled: !!s.archived_at || s.status === 'running',
-              run: async () => { await api.archive(id); refresh() } },
-            { label: 'Delete', danger: true, disabled: s.status === 'running',
-              run: async () => { await api.remove(id); go('#/sessions') } },
-          ]} />
-        </div>
-      </div>
+      {/* One line, as the console has it. The old three-row header -- title,
+          then id and chips, then a row of tile boxes -- spent ~80px of the
+          transcript's height restating things the line below already says. */}
+      <div className="shead">
+        <h1 className={s.title ? '' : 'mono'}>{s.title || s.id}</h1>
+        <Pill status={s.archived_at ? 'archived' : s.status} />
+        <Chip onClick={() => go(`#/agents/${s.agent_snapshot.id}`)}
+              title={`${s.agent_snapshot.model.id} · v${s.agent_snapshot.version}`}>
+          {s.agent_snapshot.name}</Chip>
+        {s.sandbox_id && <Chip title="Sandbox this session owns">{s.sandbox_id}</Chip>}
 
-      <div className="tiles">
-        <Tile v={dur(s.created_at, s.updated_at)} k="Duration"
+        <Stat icon={<ITimer />} v={dur(s.created_at, s.updated_at)}
               title={`Wall-clock from ${stamp(s.created_at)} to ${stamp(s.updated_at)}`} />
-        <Tile v={`${num(inTok)} / ${num(outTok)}`} k="Tokens in / out"
+        <Stat icon={<ITokens />} v={`${num(inTok)} / ${num(outTok)}`}
               title={`Input ${inTok.toLocaleString()}, output ${outTok.toLocaleString()}`} />
-        <Tile v={s.agent_snapshot.name} k={`Agent · v${s.agent_snapshot.version}`}
-              title={s.agent_snapshot.model.id} />
-        <Tile v={ago(s.updated_at)} k="Last activity" title={stamp(s.updated_at)} />
+        <Stat icon={<IClock />} v={ago(s.updated_at)} title={stamp(s.updated_at)} />
+
+        <span className="sp" />
+        {s.status === 'running' && (
+          <button onClick={async () => { await api.interrupt(id); refresh() }}>Interrupt</button>
+        )}
+        <FormDialog
+          trigger={<button className="ghost">Rename</button>}
+          title="Rename session" cta="Save"
+          fields={[{ key: 'title', label: 'Name', ph: s.title || 'what this run is for' }]}
+          submit={async v => { await api.updateSession(id, { title: v.title || null }) }}
+          onDone={refresh} />
+        <Actions trigger={<button className="ghost">Actions</button>} items={[
+          { label: 'Copy ID', run: () => navigator.clipboard?.writeText(s.id) },
+          { label: 'Copy transcript', run: () =>
+              navigator.clipboard?.writeText(JSON.stringify(blocks ?? [], null, 2)) },
+          { label: 'Archive', disabled: !!s.archived_at || s.status === 'running',
+            run: async () => { await api.archive(id); refresh() } },
+          { label: 'Delete', danger: true, disabled: s.status === 'running',
+            run: async () => { await api.remove(id); go('#/sessions') } },
+        ]} />
       </div>
 
       <div className={`cols${shut ? ' shut' : ''}${side.dragging ? ' dragging' : ''}`}

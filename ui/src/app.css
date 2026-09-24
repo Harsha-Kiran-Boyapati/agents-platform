@@ -172,8 +172,8 @@ input:focus, textarea:focus, select:focus {
   padding: 0 12px 8px; border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
-.tbl td { padding: 11px 12px; border-bottom: 1px solid var(--border-soft);
-  vertical-align: middle; }
+.tbl td { padding: 7px 12px; border-bottom: 1px solid var(--border-soft);
+  vertical-align: middle; height: 36px; }
 .tbl tbody tr { cursor: pointer; }
 .tbl tbody tr:hover { background: var(--hover); }
 .tbl td.dim { color: var(--text-3); white-space: nowrap; }
@@ -222,6 +222,8 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
   border-color: hsl(120 40% 40% / 35%); }
 .pill.terminated { background: var(--danger-800); color: var(--danger-100);
   border-color: hsl(0 50% 50% / 30%); }
+.pill.active { background: var(--success-800); color: var(--success-100);
+  border-color: hsl(120 40% 40% / 35%); }
 .pill.archived { background: var(--warning-800); color: var(--warning-100);
   border-color: hsl(38 80% 45% / 30%); }
 .pill.queued { background: var(--accent-800); color: var(--accent-300);
@@ -237,6 +239,16 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
 }
 .chip:hover { background: var(--gray-750); color: var(--text); }
 .chip svg { width: 12px; height: 12px; color: var(--text-3); }
+
+/* ------------------------------------------------------- session header */
+.shead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 12px; }
+.shead h1 { font-size: 20px; }
+.shead h1.mono { font-size: 15px; }
+.shead .sp { flex: 1; }
+.stat { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px;
+  color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat svg { width: 13px; height: 13px; color: var(--text-3); }
 
 /* ----------------------------------------------------------- stat tiles */
 .tiles { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
@@ -257,9 +269,10 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
 .kvt { width: 100%; border-collapse: collapse; font-size: 13px; }
 .kvt th { text-align: left; font-weight: 500; color: var(--text-3);
   padding: 0 0 7px; border-bottom: 1px solid var(--border); }
-.kvt td { padding: 8px 0; border-bottom: 1px solid var(--border-soft);
+.kvt td { padding: 5px 0; border-bottom: 1px solid var(--border-soft);
   vertical-align: top; }
-.kvt td:first-child { color: var(--text-3); width: 38%; padding-right: 10px; }
+.kvt td:first-child { color: var(--text-3); width: 38%; padding-right: 10px;
+  white-space: nowrap; }
 .kvt td:last-child { word-break: break-word; }
 .kvt tr:last-child td { border-bottom: 0; }
 

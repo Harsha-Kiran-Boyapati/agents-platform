@@ -24,6 +24,12 @@ export const IPanel = () => <Svg><g {...s}>
 export const IDots = () => <Svg><g fill="currentColor" stroke="none">
   <circle cx="3.6" cy="8" r="1.25" /><circle cx="8" cy="8" r="1.25" />
   <circle cx="12.4" cy="8" r="1.25" /></g></Svg>
+export const IClock = () => <Svg><g {...s}>
+  <circle cx="8" cy="8" r="5.8" /><path d="M8 4.8V8l2.2 1.6" /></g></Svg>
+export const ITokens = () => <Svg><g {...s}>
+  <rect x="2.4" y="3.4" width="11.2" height="9.2" rx="1.8" /><path d="M2.4 6.6h11.2" /></g></Svg>
+export const ITimer = () => <Svg><g {...s}>
+  <circle cx="8" cy="9.2" r="4.6" /><path d="M8 6.8v2.4M6.4 2.6h3.2" /></g></Svg>
 export const IBox = () => <Svg><g {...s}>
   <path d="M8 2.2 13.4 5v6L8 13.8 2.6 11V5z" /><path d="M2.6 5 8 7.8 13.4 5M8 7.8v6" />
 </g></Svg>

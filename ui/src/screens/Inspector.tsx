@@ -131,8 +131,9 @@ export function Inspector({ s, tab, setTab, picked, onPick, nonce, close, events
 
         <Tabs.Content value="session" className="tabbody">
           <div className="body">
+            {/* no header row: the console lists the pairs bare, and
+                "Session / Value" was labelling what the eye already knows */}
             <table className="kvt">
-              <thead><tr><th>Session</th><th>Value</th></tr></thead>
               <tbody>
                 <tr><td>ID</td><td><CopyId id={s.id} /></td></tr>
                 <tr><td>Status</td><td>
@@ -150,6 +151,11 @@ export function Inspector({ s, tab, setTab, picked, onPick, nonce, close, events
               <tbody>
                 <tr><td>Input tokens</td><td className="mono">{num(inTok)}</td></tr>
                 <tr><td>Output tokens</td><td className="mono">{num(outTok)}</td></tr>
+                <tr><td>Tool calls</td><td className="mono">{
+                  events ? events.filter(e => e.type === 'agent.tool_use').length : '—'}</td></tr>
+                <tr><td>Model requests</td><td className="mono">{
+                  events ? events.filter(e => e.type === 'span.model_request_end').length
+                         : '—'}</td></tr>
                 <tr><td>Events</td><td className="mono">{events?.length ?? '—'}</td></tr>
               </tbody>
             </table>

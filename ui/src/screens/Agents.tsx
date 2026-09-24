@@ -76,7 +76,7 @@ export function Agents() {
                    onChange={e => setSel(e.target.checked
                      ? new Set(rows.map(a => a.id)) : new Set())} />
           </th>
-          <th>ID</th><th>Name</th><th>Model</th><th>Version</th>
+          <th>ID</th><th>Name</th><th>Model</th><th>Status</th>
           <th>Created</th><th>Last updated</th><th className="acts" />
         </tr></thead>
         <tbody>
@@ -90,7 +90,8 @@ export function Agents() {
                 <td><CopyId id={a.id} /></td>
                 <td className="name">{a.name}</td>
                 <td className="dim mono trunc" title={a.model.id}>{a.model.id}</td>
-                <td><Pill>v{a.version}</Pill></td>
+                <td><Pill status={a.archived_at ? 'archived' : 'active'}>
+                  {a.archived_at ? 'Archived' : 'Active'}</Pill></td>
                 <td className="dim">{ago(a.created_at)}</td>
                 <td className="dim">{ago(a.updated_at)}</td>
                 <td className="acts" onClick={e => e.stopPropagation()}>

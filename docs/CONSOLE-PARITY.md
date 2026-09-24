@@ -264,3 +264,36 @@ transcript on a narrow one.
 
 Not copied, deliberately: the thread activity timeline. It is the multiagent
 view and waits for P6.
+
+## Round 8 — what is still different
+
+Compared screen by screen against the live console.
+
+| # | Console | Ours | Verdict |
+|---|---|---|---|
+| 46 | Session header is **one line**: title, status, chips, then stats as inline icon+value pairs | three stacked rows — title, then id+chips, then a row of tile boxes | **fix** — costs ~80px of transcript for nothing |
+| 47 | Session tab is bare label/value pairs, tight | has a `Session / Value` header row and heavier rows | **fix** |
+| 48 | Usage counts tool calls (`Web searches  3`) | tokens and event count only | **fix** — we can count them |
+| 49 | Agents list has a **Status** column (`Active`) | shows `Version` instead | **fix** — the contract now carries `archived_at` |
+| 50 | Table rows ~35px | ~43px | **fix** — fewer rows per screen for no gain |
+| 51 | "12 hours ago" | "12h ago" | **fix** — the abbreviation saves nothing at this width |
+| 52 | `⋮` overflow beside Actions | Actions only | skip — ours holds the same verbs already |
+| 53 | Cost tile and cost-over-time chart | — | skip, as before: we do not price tokens |
+| 54 | Thread activity timeline | — | skip: P6 |
+
+### Closed in this round
+
+The header was the expensive one. Three stacked rows — title, then id and
+chips, then a row of tile boxes — became one line carrying the same facts, with
+each stat an icon and a value and its explanation in the tooltip. **110px of
+chrome down to 32px**, all of it handed to the transcript.
+
+Also: the Session tab lost its `Session / Value` header row (the Usage table
+keeps its own, as the console's does), Usage gained tool-call and
+model-request counts, the agents list shows `Active`/`Archived` rather than a
+version pill now that `archived_at` is on the wire, table rows went 43px → 36px,
+and relative times are spelled out.
+
+`ago()` returning "12 hours ago" instead of "12h ago" is the sort of change
+that looks like a downgrade in a diff and is not: at these column widths the
+abbreviation saved one character and cost a beat of decoding.

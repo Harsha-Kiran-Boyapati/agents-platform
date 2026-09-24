@@ -58,6 +58,12 @@ export const Tile = ({ v, k, title }: { v: ReactNode; k: string; title?: string 
   <div className="tile" title={title}><div className="v">{v}</div><div className="k">{k}</div></div>
 )
 
+/** The console's header stat: an icon and a value on the title line, with the
+ *  explanation in the tooltip rather than a label underneath. */
+export const Stat = ({ icon, v, title }: { icon: ReactNode; v: ReactNode; title?: string }) => (
+  <span className="stat" title={title}>{icon}{v}</span>
+)
+
 export const Search = ({ value, onChange, placeholder }: {
   value: string; onChange: (v: string) => void; placeholder: string
 }) => (

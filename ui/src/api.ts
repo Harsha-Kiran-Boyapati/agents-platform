@@ -5,6 +5,8 @@ export type Ev = {
 export type Agent = {
   id: string; name: string; version: number; model: { id: string };
   system: string | null; tools: unknown[]; created_at: string; updated_at: string;
+  // the backend grew these; the list shows status, the rest are read where useful
+  archived_at?: string | null; description?: string | null; current_version?: number;
 };
 export type Session = {
   id: string; title: string | null; status: 'idle' | 'running' | 'terminated';
@@ -82,11 +84,18 @@ export const api = {
       { events: [{ type: 'user.message', content: [{ type: 'text', text }] }] }),
 };
 
+/** Spelled out, as the console spells it: at these widths "12h" saves one
+ *  character and costs a beat of decoding. */
 export const ago = (iso?: string | null) => {
   if (!iso) return '—';
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  return s < 45 ? 'just now' : s < 3600 ? `${s / 60 | 0}m ago`
-    : s < 86400 ? `${s / 3600 | 0}h ago` : new Date(iso).toLocaleDateString();
+  const n = (v: number, unit: string) =>
+    `${v} ${unit}${v === 1 ? '' : 's'} ago`;
+  if (s < 45) return 'just now';
+  if (s < 3600) return n(Math.floor(s / 60), 'minute');
+  if (s < 86400) return n(Math.floor(s / 3600), 'hour');
+  if (s < 86400 * 7) return n(Math.floor(s / 86400), 'day');
+  return new Date(iso).toLocaleDateString();
 };
 export const clock = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleTimeString([], { hour12: false }) : '';
