@@ -15,46 +15,50 @@ Nothing is running, but `sessions.status` still says `running`. That is a
 streaming it waits forever. Three things are needed — ownership,
 detection, repair.
 
-### Ownership: a lease
+### Ownership: the workflow id
 
-Without one, two workers can pick up the same session and both execute
-its tools. `UNIQUE (session_id, processed_at)` catches the double write *after* the
-damage — a `bash` command has already run twice.
+> **Superseded.** We built a lease first — `lease_owner` / `lease_expires`,
+> a heartbeat thread, fencing on every write, and a sweeper hunting
+> expired ones. It produced three bugs in as many weeks: a tool outliving
+> its lease and running twice, two workers interleaving events in one log,
+> and a heartbeat that renewed a lease which had already expired. That
+> trajectory is why we moved to Temporal (`TEMPORAL.md`).
 
-```sql
-ALTER TABLE sessions
-    ADD COLUMN lease_owner   TEXT,
-    ADD COLUMN lease_expires TIMESTAMPTZ;
-```
+A period is a `ThreadTurn` workflow with `workflow_id = thread_id`.
+Temporal runs at most one workflow per id, so "one period per thread at a
+time" is a property of the id rather than of a column, a clock and a
+fencing check. There is nothing to claim, nothing to renew, and nothing
+to reclaim.
 
-Claiming is one conditional update, which makes it atomic without a lock:
-
-```sql
-UPDATE sessions SET lease_owner = $me, lease_expires = now() + interval '30 seconds'
-WHERE id = $sid AND status = 'idle'
-  AND (lease_expires IS NULL OR lease_expires < now())
-RETURNING id;          -- no row returned = someone else owns it
-```
-
-The worker heartbeats `lease_expires` while it runs. A dead worker stops
-heartbeating and the lease simply expires — no signal, no cleanup
-handler, nothing that itself has to survive the crash.
-
-**This has to exist in P1**, not P3. The moment there is more than one
-process — a web server and a worker, or two web workers — a missing
-lease is a correctness bug, not an operational one.
-
-### Detection: a sweeper
+What survives from the lease era is its *trick*. The session's status is
+derived — `running` while any thread is — so both transitions are
+conditional UPDATEs, or two threads arriving (or leaving) in the same
+microsecond would both emit the event:
 
 ```sql
-SELECT id FROM sessions
-WHERE status = 'running' AND (lease_expires IS NULL OR lease_expires < now());
+UPDATE sessions SET status = 'idle'
+WHERE id = $sid AND status = 'running'
+  AND NOT EXISTS (SELECT 1 FROM session_threads
+                  WHERE session_id = $sid AND status = 'running' AND id <> $tid)
+RETURNING id;          -- no row = someone else is still working
 ```
 
-Every row is an abandoned turn. Recovery emits
-`session.status_rescheduled` — the platform's own word for "transient
-error, retrying automatically" — so the interruption is *in the log*,
-not hidden in a server metric.
+### Detection: the cluster
+
+A worker that dies loses nothing. The workflow's history is in the
+cluster, another worker picks it up, and an activity that was in flight
+is retried under its policy. The sweeper that used to poll for expired
+leases is gone.
+
+Two things it also did survive, in different places:
+
+- **`session.status_rescheduled`** — the reference's word for "transient
+  error, retrying automatically." Temporal retries *inside* the activity,
+  where the workflow cannot see it, so `call_model` emits the event
+  itself when it is handed a second attempt. Without that the log would
+  quietly lose the signal.
+- **Closing dangling tool calls** — now the `close_dangling` activity,
+  which every period runs before it steps.
 
 ### Repair: close what dangles
 
@@ -216,12 +220,11 @@ same purity argument applies. Not now.
 
 All of the above is implemented and tested offline (`tests/test_platform.py`):
 
-- **The lease**, claimed with one conditional `UPDATE`, plus a `_Heartbeat`
-  context manager that holds it across a slow tool. Without the heartbeat a
-  tool outliving the lease let the sweeper reclaim a live session mid-flight.
-- **The sweeper**, running on a background thread from app startup: it finds
-  expired leases, closes dangling `agent.tool_use` events at-most-once, emits
-  `session.status_rescheduled`, and hands the session back.
+- **Exclusivity**, as `workflow_id = thread_id`. No lease, no heartbeat, no
+  fencing. (The lease and its `_Heartbeat` existed and are deleted; see above
+  for why.)
+- **Recovery**, as the cluster plus one activity: `close_dangling` answers every
+  unanswered `agent.tool_use` at-most-once before a period steps.
 - **Model retries**, in `worker.drive` — not in `step()`, which makes one
   model request and raises. Each of the four `client` errors gets a different
   answer: `ModelUnavailable` backs off and steps again, `ContextOverflow`
@@ -254,7 +257,7 @@ above the `try`.
 
 ## What this adds to the phases
 
-- **P1** — the lease. Correctness, not operations.
+- **P1** — exclusivity. Correctness, not operations (a lease at first; now the workflow id).
 - **P3** — the sweeper, dangling-pair recovery, `session.status_rescheduled`,
   sandbox-reconnect failure as `session.error`.
 - **P7** — `to_trace` and the reader.

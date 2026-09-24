@@ -485,8 +485,12 @@ landing the gate before cutting over.
    registration. Still to do: a replay test against the Temporal test
    environment's time-skipping server, and the worker entrypoint (sync
    activities need a ThreadPoolExecutor on the Worker).
-4. Swap `api/events.py` from `POOL.submit(worker.drive)` to
-   `start_workflow` + `signal`.
-5. Delete the lease, the sweeper, and `worker._advance`.
-6. The backstop sweep.
-7. `ThreadTurn` at P6.
+4. ~~Swap `api/events.py`~~ — now `worker.dispatch`, which is
+   signal-with-start.
+5. ~~Delete the lease, the sweeper, and `worker._advance`.~~
+6. **The backstop sweep** — still to do. Queued input whose thread has no
+   running workflow, found on a timer and dispatched. It is the one thing
+   Temporal does not remove, because the API writes to Postgres first and
+   a lost signal leaves the row behind.
+7. Multiagent: delegation, `thread_created`, and the `AgentSession`
+   entity that would own child threads. Deliberately not built.
