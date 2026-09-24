@@ -123,7 +123,7 @@ the first, the fifth, the one after a crash, the one after a gate
 approval — is the same call:
 
 ```
-read the log → project to messages → step() → append what it yields
+read the log → project to messages → step() → step() → … → idle
 ```
 
 Three cases that look different and are not:
@@ -222,10 +222,21 @@ All of the above is implemented and tested offline (`tests/test_platform.py`):
 - **The sweeper**, running on a background thread from app startup: it finds
   expired leases, closes dangling `agent.tool_use` events at-most-once, emits
   `session.status_rescheduled`, and hands the session back.
-- **Model retries.** A retryable status backs off and retries, and the
-  interruption is visible in the log as `session.status_rescheduled` rather
-  than hidden. Exhausting retries ends the session with
-  `retry_status: exhausted`; a non-retryable status is `terminal` immediately.
+- **Model retries**, in `worker.drive` — not in `step()`, which makes one
+  model request and raises. Each of the four `client` errors gets a different
+  answer: `ModelUnavailable` backs off and steps again, `ContextOverflow`
+  compacts and steps again, `ModelRejected` and `ProviderError` are terminal
+  and differ only in who the message is for. The wait honours the provider's
+  `Retry-After`, is jittered so concurrent sessions do not march in step, and
+  polls rather than blocking so a cancel is not swallowed for as long as the
+  provider asked for. Retrying is visible as `session.status_rescheduled`
+  rather than hidden; exhausting attempts ends the session with
+  `retry_status: exhausted`. A timeout gets one attempt fewer, because it was
+  probably billed in full and retrying pays for the same tokens again — the
+  rescheduled event carries `maybe_charged` so that waste is countable.
+  Because retry lives above `step()`, **each attempt is its own span**; the
+  previous shape recorded N billed requests as one, so every attempt but the
+  winner was paid for and never written down. See `HARNESS.md`.
 - **Interrupts.** A queued `user.interrupt` is *not* applied with the rest of
   the input — applying it up front consumed it before the loop could see it,
   merging the follow-up into the same period. It stays queued until the loop
@@ -247,6 +258,12 @@ above the `try`.
 - **P3** — the sweeper, dangling-pair recovery, `session.status_rescheduled`,
   sandbox-reconnect failure as `session.error`.
 - **P7** — `to_trace` and the reader.
-- **Unscheduled** — compaction. The event is reserved; the projection
-  rule is decided; the work waits until a session is long enough to need
-  it.
+- **Unscheduled** — compaction, now built: tiered (clear old tool results
+  first, summarise only if that is not enough), append-only, with a cut that
+  cannot orphan a tool result. Triggered by `worker.drive`, never by `step()`,
+  so its cost lands in `session.usage` like any other request.
+- **Not built** — metering. Note for whoever does it: session runtime must be
+  measured on `events.created_at`, never `processed_at`. That column is a
+  sequence number wearing a timestamp — under a burst it advances a microsecond
+  per event regardless of elapsed time — and it looks enough like a clock that
+  someone will bill on it.
