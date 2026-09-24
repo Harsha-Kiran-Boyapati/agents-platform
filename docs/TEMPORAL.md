@@ -272,6 +272,122 @@ class SessionTurn:
 Everything in the loop is a decision over returned facts. `tokens` lives
 in workflow state, so deciding whether to compact costs no round trip.
 
+## The state machine
+
+Four machines run at once. Keeping them apart is most of the design.
+
+```
+1. EVENT          queued (processed_at NULL) ──▶ processed
+2. THREAD         idle ──▶ running ──▶ idle | terminated
+3. SESSION        idle ──▶ running ──▶ idle | terminated      (aggregate over threads)
+4. WORKFLOW       Running ──▶ Completed | Failed | Terminated
+```
+
+The session's is **derived**: it turns `running` when the first thread starts
+and `idle` when the last one stops. Nothing owns it directly, which is why both
+transitions are conditional UPDATEs -- two threads arriving or leaving in the
+same microsecond must not both emit the event.
+
+### The workflow's own progression
+
+```
+                      signal-with-start (thread_id)
+                                  │
+                                  ▼
+                            ┌───────────┐
+                            │  OPENING  │  open_turn
+                            └─────┬─────┘
+                       sandbox    │    sandbox
+                        gone      │     alive
+                    ┌─────────────┴──────────────┐
+                    ▼                            ▼
+              ┌──────────┐                 ┌───────────┐
+              │  FAILING │                 │ REPAIRING │  close_dangling
+              └────┬─────┘                 └─────┬─────┘
+                   │                             ▼
+                   │                       ┌───────────┐
+                   │                       │  APPLYING │  apply_input
+                   │                       └─────┬─────┘
+                   │                             ▼
+                   │                 ╔═══════════════════════╗
+                   │      ┌─────────▶║       STEPPING        ║
+                   │      │          ║      call_model       ║
+                   │      │          ╚══╤═════════╤════════╤═╝
+                   │      │  ContextOverflow      │        │ tool_use
+                   │      │             │         │        ▼
+                   │      │             ▼         │  ┌──────────────┐
+                   │      │       ┌──────────┐    │  │ RUNNING TOOLS│
+                   │      └───────│ REDUCING │    │  │  run_tool xN │
+                   │              └────┬─────┘    │  └──────┬───────┘
+                   │      nothing_to_do │         │         │
+                   │                    ▼         │         │
+                   │              (raise) ────────┤         │
+                   │                              │         │
+                   │        end_turn | max_tokens │         │
+                   │        interrupted | budget  │         │
+                   │        max_steps             │         │
+                   │                              ▼         │
+                   │                        ┌──────────┐    │
+                   └───────────────────────▶│ CLOSING  │◀───┘
+                                            │close_turn│
+                                            └────┬─────┘
+                                                 ▼
+                                             COMPLETED
+```
+
+`REDUCING` is also entered proactively from `STEPPING` when the last request
+passed 70% of the window -- the workflow carries `input_tokens` in its own
+state, so deciding costs no round trip.
+
+## Activities, DB, and events
+
+Every activity begins with a read: workflow code cannot touch Postgres, so all
+I/O is here and the workflow passes only ids.
+
+| # | activity | reads | writes | emits |
+|---|---|---|---|---|
+| 1 | `open_turn` | `sessions`, `session_threads`, sandbox liveness | `sessions.status` (cond.), `session_threads.status` | `session.status_running` *(first thread only)*, `session.thread_status_running` |
+| 2 | `close_dangling` | `events` unanswered `agent.tool_use` | `events` | `agent.tool_result` xN, `is_error` |
+| 3 | `apply_input` | `events` where `processed_at IS NULL` | `events.processed_at` | — *(it makes queued events visible, it does not add any)* |
+| 4 | `reduce_context` | `events` (whole log) | `events` | `agent.tool_result_cleared` xN **or** span pair + `agent.thread_context_compacted` |
+| 5 | `call_model` | `events` via `read_for_model`, `sessions` | `events` | `span.model_request_start`, `agent.message`?, `agent.tool_use` xN, `span.model_request_end` |
+| 6 | `run_tool` | one `agent.tool_use` row, `sessions.sandbox_id` | `events` | `agent.tool_result` |
+| 7 | `close_turn` | `session_threads`, `events` spans | `session_threads.status`, `sessions.status` (cond.), `sessions.usage` | `session.thread_status_idle`, `session.usage`, `session.status_idle` *(last thread only)* |
+| 8 | `fail_turn` | `sessions` | `session_threads.status`, `sessions.status` | `session.error`, `session.thread_status_terminated`, `session.status_terminated` |
+
+**Single-writer rules**, worth stating because they are what keep the machines
+from disagreeing:
+
+- `sessions.status` is written **only** by `open_turn`, `close_turn` and
+  `fail_turn`, and the first two use conditional UPDATEs.
+- `session_threads.status` is written only by the same three.
+- `events.processed_at` is assigned only by `append` and `mark_processed`.
+- No activity ever UPDATEs an event. The log is append-only; compaction and
+  clearing add marks that the projection reads.
+
+## API touchpoints
+
+| method | path | does | then |
+|---|---|---|---|
+| `POST` | `/v1/sessions` | insert `sessions` + primary `session_threads`, provision sandbox, queue `initial_events` | signal-with-start `ThreadTurn(thread_id)` if any input |
+| `POST` | `/v1/sessions/{id}/events` | queue each event (`processed_at NULL`), return **202** | signal-with-start `ThreadTurn`, `kind` from the event type |
+| `GET` | `/v1/sessions/{id}` | `sessions` row | — |
+| `GET` | `/v1/sessions/{id}/events` | `events` asc, filtered | — |
+| `GET` | `/v1/sessions/{id}/events/stream` | tail from a `processed_at` cursor | — |
+| `GET` | `/v1/sessions/{id}/threads` | `session_threads` | — |
+| `POST` | `/v1/sessions/{id}/archive` | must be idle; set `archived_at` | terminate any `ThreadTurn` |
+| `DELETE` | `/v1/sessions/{id}` | must be idle; cascade events, destroy sandbox | terminate any `ThreadTurn` |
+
+**The write comes first, always.** The API writes the event to Postgres and
+acknowledges it, and only then rings the doorbell. Signal-with-start is one
+call that either delivers to the running workflow or starts one and delivers --
+so there is no window between "is something running?" and "start it", which is
+exactly the race that stranded a message arriving mid-turn.
+
+If the signal is lost, nothing is lost: the event is in the table with
+`processed_at IS NULL`, and `BackstopSweep` finds queued input whose thread has
+no running workflow.
+
 ## Timeouts
 
 Temporal's model names exactly the four gaps we had. This is the table
