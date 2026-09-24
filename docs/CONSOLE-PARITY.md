@@ -96,3 +96,42 @@ arrive without a manual refetch).
   number to fill a tile is worse than an absent tile.
 - **`1.00×` transcript playback.** Replay is not a thing we have.
 - **Light theme.** The tokens are in place for it; nothing reads them yet.
+
+## Round 4 — the transcript
+
+The lists had converged; the transcript had not. Read against the console's own
+computed styles rather than by eye:
+
+| # | Console | Ours (before) | Done |
+|---|---|---|---|
+| 27 | Speaker is a small bordered pill, tinted per agent (`2px 6px`, `5.5px` radius, `rgba(255,255,255,.05)` on a `.1` border) | a square avatar with initials | yes |
+| 28 | Every utterance sits in its own bordered card | bare text on the panel | yes |
+| 29 | Inline `code` is a chip — faint fill, `.1` border, and **red** (`#ec7e7e`) | nothing | yes |
+| 30 | Markdown rendered: bold, lists, fences | raw `**asterisks**` on screen | yes |
+| 31 | `↑7.2k ↓171` right-aligned and dim | left-aligned, competing with the message | yes |
+| 32 | `Find in transcript` above the log | nothing | yes |
+| 33 | A floating jump-to-latest button | nothing | yes |
+| 34 | Tool output on a recessed band inside the card | a full-bleed black block | yes |
+
+### The truncation was ours, and it read as a rendering bug
+
+Every agent answer stopped mid-sentence. Not styling: `preview()` clips message
+text to 200 characters, which is correct for the inspector's one-line column
+and wrong for the transcript, where a person is reading the answer. `preview()`
+now takes `clip`, and `to_transcript` passes `None`.
+
+### Markdown without a markdown library
+
+`ui/src/prose.tsx` handles what models actually emit — bold, italic, inline
+code, fenced blocks, bulleted and numbered lists — in about sixty lines, and
+everything it does not understand falls through as plain text. Unrendered
+syntax is legible; mangled output is not.
+
+It is hand-rolled for one reason: every branch returns React elements, so there
+is no `dangerouslySetInnerHTML` anywhere. Agent output is model-generated text
+we do not control, and it can never become markup. A markdown library would
+need a sanitiser bolted alongside it to make the same promise.
+
+Still not copied: the per-thread activity timeline above the console's
+transcript (the coloured Gantt strip). It is the multiagent view, and it waits
+on P6 with the thread tabs.

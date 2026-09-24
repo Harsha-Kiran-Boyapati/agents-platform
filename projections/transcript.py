@@ -10,17 +10,24 @@ from datetime import timedelta
 GAP = timedelta(seconds=30)
 
 
-def preview(e: dict) -> str:
+def preview(e: dict, *, clip: int | None = 200) -> str:
     """One line for an event. Total over types: no type falls back to raw JSON,
-    which is the one place the reference UI gives up."""
+    which is the one place the reference UI gives up.
+
+    `clip` is for the inspector's one-line column. The transcript passes None,
+    because a reader wants the whole message -- clipping it there truncated
+    every answer mid-sentence, which read as a rendering bug rather than as
+    the deliberate abbreviation it is in a list.
+    """
     t, p = e["type"], (e.get("payload") or {})
+    cut = (lambda s, n: s[:n] if clip else s)
     text = lambda: "".join(b.get("text", "") for b in p.get("content", []))
     if t in ("user.message", "agent.message"):
-        return text()[:200]
+        return cut(text(), 200)
     if t == "agent.tool_use":
-        return f"{p.get('name')} {json.dumps(p.get('input') or {})[:120]}"
+        return f"{p.get('name')} {cut(json.dumps(p.get('input') or {}), 120)}"
     if t == "agent.tool_result":
-        return ("error: " if p.get("is_error") else "") + text()[:160]
+        return ("error: " if p.get("is_error") else "") + cut(text(), 160)
     if t == "span.model_request_end":
         u = p.get("model_usage") or {}
         return f"{u.get('input_tokens', 0)} in -> {u.get('output_tokens', 0)} out"
@@ -51,7 +58,8 @@ def to_transcript(events: list[dict]) -> list[dict]:
     usage: dict | None = None
     for e in events:
         if e.get("processed_at") is None:
-            out.append({"kind": "queued", "type": e["type"], "preview": preview(e)})
+            out.append({"kind": "queued", "type": e["type"],
+                        "preview": preview(e, clip=None)})
             continue
         if e["type"] == "session.error":
             cur = None
@@ -76,7 +84,7 @@ def to_transcript(events: list[dict]) -> list[dict]:
         if cur is None or cur["speaker"] != speaker:
             cur = {"kind": "block", "speaker": speaker, "at": e["processed_at"], "items": []}
             out.append(cur)
-        item = {"type": e["type"], "id": e["id"], "preview": preview(e)}
+        item = {"type": e["type"], "id": e["id"], "preview": preview(e, clip=None)}
         if usage and speaker == "agent":
             item["usage"] = usage
             usage = None
