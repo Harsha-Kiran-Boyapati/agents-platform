@@ -1,0 +1,75 @@
+"""to_transcript(): the log -> what a person reads, and preview(): one line per event.
+
+Grouped by speaker with gap markers, never by turn -- there is no turn.
+"""
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+
+GAP = timedelta(seconds=30)
+
+
+def preview(e: dict) -> str:
+    """One line for an event. Total over types: no type falls back to raw JSON,
+    which is the one place the reference UI gives up."""
+    t, p = e["type"], (e.get("payload") or {})
+    text = lambda: "".join(b.get("text", "") for b in p.get("content", []))
+    if t in ("user.message", "agent.message"):
+        return text()[:200]
+    if t == "agent.tool_use":
+        return f"{p.get('name')} {json.dumps(p.get('input') or {})[:120]}"
+    if t == "agent.tool_result":
+        return ("error: " if p.get("is_error") else "") + text()[:160]
+    if t == "span.model_request_end":
+        u = p.get("model_usage") or {}
+        return f"{u.get('input_tokens', 0)} in -> {u.get('output_tokens', 0)} out"
+    if t in ("session.status_idle", "session.thread_status_idle"):
+        sr = p.get("stop_reason") or {}
+        ids = sr.get("event_ids")
+        return sr.get("type", "") + (f" ({len(ids)} pending)" if ids else "")
+    if t == "session.usage":
+        u = p.get("usage") or {}
+        return f"{u.get('input_tokens', 0)} in / {u.get('output_tokens', 0)} out cumulative"
+    if t == "session.error":
+        return (p.get("error") or {}).get("message", "")[:160]
+    if t == "session.updated":
+        return ", ".join(k for k, v in p.items() if v is not None) or "no change"
+    if t == "agent.thinking":
+        return "thinking"
+    return ""
+
+
+def to_transcript(events: list[dict]) -> list[dict]:
+    """Speaker blocks with gap dividers. An unprocessed event is its own block,
+    marked queued -- surfaced, never folded in as if it were sent."""
+    out: list[dict] = []
+    prev_at = None
+    cur: dict | None = None
+    for e in events:
+        if e.get("processed_at") is None:
+            out.append({"kind": "queued", "type": e["type"], "preview": preview(e)})
+            continue
+        if e["type"] == "session.error":
+            cur = None
+            out.append({"kind": "error", "at": e["processed_at"], "preview": preview(e)})
+            continue
+        if e["type"] == "session.status_terminated":
+            cur = None
+            out.append({"kind": "terminated", "at": e["processed_at"]})
+            continue
+        speaker = {"user.message": "user"}.get(e["type"])
+        if e["type"] in ("agent.message", "agent.tool_use", "agent.tool_result",
+                         "agent.thinking"):
+            speaker = "agent"
+        if speaker is None:
+            continue
+        if prev_at and e["processed_at"] - prev_at > GAP:
+            out.append({"kind": "gap", "seconds": (e["processed_at"] - prev_at).total_seconds()})
+            cur = None
+        prev_at = e["processed_at"]
+        if cur is None or cur["speaker"] != speaker:
+            cur = {"kind": "block", "speaker": speaker, "at": e["processed_at"], "items": []}
+            out.append(cur)
+        cur["items"].append({"type": e["type"], "id": e["id"], "preview": preview(e)})
+    return out

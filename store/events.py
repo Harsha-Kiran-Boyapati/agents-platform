@@ -1,0 +1,76 @@
+"""The event log. Append-only, and the source of truth.
+
+`processed_at` is the order, clamped strictly increasing per session -- the
+same trick the reference uses (consecutive microsecond bumps for events
+emitted together). NULL means the event never happened: queued, or orphaned
+because the session terminated first.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from . import db, ids
+
+# monotonic per session: never equal to, never behind, the previous row
+_NEXT = """COALESCE(
+    (SELECT max(processed_at) FROM events WHERE session_id = %s) + interval '1 microsecond',
+    now())"""
+
+
+def append(session_id: str, type: str, *, thread_id: str | None = None, **payload) -> dict:
+    """Emit an event. Durable before it is streamed."""
+    return db.one(
+        f"""INSERT INTO events (id, session_id, thread_id, type, payload, processed_at)
+            VALUES (%s, %s, %s, %s, %s, GREATEST(now(), {_NEXT}))
+            RETURNING *""",
+        ids.event(), session_id, thread_id, type, json.dumps(payload), session_id)
+
+
+def queue(session_id: str, type: str, **payload) -> dict:
+    """Accept an inbound event. processed_at stays NULL until a worker applies it."""
+    return db.one(
+        """INSERT INTO events (id, session_id, thread_id, type, payload, processed_at)
+           VALUES (%s, %s, NULL, %s, %s, NULL) RETURNING *""",
+        ids.event(), session_id, type, json.dumps(payload))
+
+
+def mark_processed(event_id: str, session_id: str, thread_id: str | None = None) -> dict:
+    return db.one(
+        f"""UPDATE events SET processed_at = GREATEST(now(), {_NEXT}), thread_id = %s
+            WHERE id = %s RETURNING *""",
+        session_id, thread_id, event_id)
+
+
+def pending(session_id: str) -> list[dict]:
+    """Inbound events not yet applied, oldest first."""
+    return db.q("""SELECT * FROM events WHERE session_id = %s AND processed_at IS NULL
+                   ORDER BY created_at""", session_id)
+
+
+def read(session_id: str, *, thread_id: str | None = None, types: list[str] | None = None,
+         processed_only: bool = False, order: str = "asc", limit: int | None = None) -> list[dict]:
+    sql = ["SELECT * FROM events WHERE session_id = %s"]
+    args: list[Any] = [session_id]
+    if thread_id:
+        sql.append("AND thread_id = %s"); args.append(thread_id)
+    if types:
+        sql.append("AND type = ANY(%s)"); args.append(types)
+    if processed_only:
+        sql.append("AND processed_at IS NOT NULL")
+    # NULLs last in asc so unprocessed events sort after everything real
+    sql.append(f"ORDER BY processed_at {'DESC NULLS FIRST' if order == 'desc' else 'ASC NULLS LAST'}")
+    if limit:
+        sql.append("LIMIT %s"); args.append(limit)
+    return db.q(" ".join(sql), *args)
+
+
+def unanswered_tool_uses(session_id: str) -> list[dict]:
+    """agent.tool_use events with no matching agent.tool_result. A crash leaves
+    these, and they make the message array invalid until closed."""
+    return db.q(
+        """SELECT * FROM events e WHERE e.session_id = %s AND e.type = 'agent.tool_use'
+           AND NOT EXISTS (SELECT 1 FROM events r WHERE r.session_id = e.session_id
+                           AND r.type = 'agent.tool_result'
+                           AND r.payload->>'tool_use_id' = e.id)
+           ORDER BY e.processed_at""", session_id)
