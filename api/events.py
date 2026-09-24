@@ -10,6 +10,7 @@ from harness import worker
 from store import events as log
 from store import sessions
 
+from . import _page
 from ._json import J, event_json
 
 POOL = ThreadPoolExecutor(max_workers=4)
@@ -46,14 +47,19 @@ async def send(request: Request):
 def list_(request: Request):
     sid = request.path_params["id"]
     qp = request.query_params
-    types = qp.getlist("types") or None
-    evs = log.read(sid, types=types, order=qp.get("order", "asc"),
-                   limit=int(qp["limit"]) if "limit" in qp else None)
+    try:
+        out = _page.run(log.page, session_id=sid, types=qp.getlist("types") or None,
+                        thread_id=qp.get("thread_id"),
+                        **_page.params(request, default_limit=100, default_order="asc"))
+    except _page.Invalid as e:
+        return J({"error": str(e)}, status_code=400)
     if qp.get("preview"):        # the inspector's Preview column
-        return J({"data": [{"id": e["id"], "type": e["type"],
-                            "processed_at": event_json(e)["processed_at"],
-                            "preview": preview(e)} for e in evs]})
-    return J({"data": [event_json(e) for e in evs]})
+        out["data"] = [{"id": e["id"], "type": e["type"],
+                        "processed_at": event_json(e)["processed_at"],
+                        "preview": preview(e)} for e in out["data"]]
+    else:
+        out["data"] = [event_json(e) for e in out["data"]]
+    return J(out)
 
 
 def transcript(request: Request):

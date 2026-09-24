@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from . import db, ids
+from . import cursor, db, ids
 
 DEFAULT_MODEL = "meta/muse-spark-1.3-contributor"
 
@@ -50,10 +50,96 @@ def resolve(agent_id: str, version: int | None = None, overrides: dict | None = 
     return snap
 
 
-def list_all(limit: int = 50) -> list[dict]:
-    rows = db.q("""SELECT id FROM agents WHERE archived_at IS NULL
-                   ORDER BY created_at DESC LIMIT %s""", limit)
-    return [get(r["id"]) for r in rows]
+class StaleVersion(Exception):
+    """The caller's `version` is not the current one. Someone else updated the
+    agent in between -- we refuse rather than silently branching from an old
+    config, because the new version would then be missing their change."""
+
+    def __init__(self, expected: int, actual: int):
+        super().__init__(f"version {expected} is not current (current is {actual})")
+        self.expected, self.actual = expected, actual
+
+
+# The fields a version row carries. Not the whole row: `created_at` and
+# `agent_id` are bookkeeping, and comparing them would make every update a
+# change.
+FIELDS = ("model", "system", "description", "tools", "metadata")
+
+
+def update(agent_id: str, *, version: int | None = None, name: str | None = None,
+           **fields) -> dict | None:
+    """Mint a new version -- but only if the config actually differs.
+
+    A no-op update returning a fresh version number would make version history
+    a log of who called the API rather than of what the agent was, and every
+    session pinned to a version would drift for no reason.
+
+    `name` lives on the agent, not the version: renaming is not a config change,
+    so it never mints a version.
+    """
+    a = db.one("SELECT * FROM agents WHERE id = %s", agent_id)
+    if not a:
+        return None
+    if version is not None and version != a["current_version"]:
+        raise StaleVersion(version, a["current_version"])
+
+    cur = get(agent_id)
+    proposed = {k: cur[k] for k in FIELDS}
+    for k, v in fields.items():
+        if k in FIELDS:
+            proposed[k] = _norm_model(v) if k == "model" and v else v
+
+    changed = proposed != {k: cur[k] for k in FIELDS}
+    if name is not None and name != a["name"]:
+        db.one("UPDATE agents SET name = %s, updated_at = now() WHERE id = %s RETURNING id",
+               name, agent_id)
+    if not changed:
+        return get(agent_id)
+
+    nxt = a["current_version"] + 1
+    db.one("""INSERT INTO agent_versions (agent_id, version, model, system, description,
+                                          tools, metadata)
+              VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING agent_id""",
+           agent_id, nxt, json.dumps(proposed["model"]), proposed["system"],
+           proposed["description"], json.dumps(proposed["tools"] or []),
+           json.dumps(proposed["metadata"] or {}))
+    db.one("""UPDATE agents SET current_version = %s, updated_at = now()
+              WHERE id = %s RETURNING id""", nxt, agent_id)
+    return get(agent_id)
+
+
+def versions(agent_id: str, *, limit: int = 20, after: str | None = None,
+             order: str = "desc") -> dict:
+    """Immutable history, newest first. Keyed on created_at like every other
+    list, so one cursor implementation covers all of them."""
+    keyset, args = cursor.where(order, after, tie="version")
+    rows = db.q(f"""SELECT agent_id, version, model, system, description, tools,
+                           metadata, created_at
+                    FROM agent_versions WHERE agent_id = %s {keyset}
+                    {cursor.order_by(order, tie="version")} LIMIT %s""",
+                agent_id, *args, limit + 1)
+    return cursor.page(rows, order=order, limit=limit, tie="version")
+
+
+def archive(agent_id: str) -> dict | None:
+    """Hides the agent from listings. Running sessions continue -- they hold a
+    snapshot, so archiving cannot pull the config out from under them, and the
+    reference lets them run out too."""
+    return db.one("""UPDATE agents SET archived_at = now(), updated_at = now()
+                     WHERE id = %s AND archived_at IS NULL RETURNING *""", agent_id)
+
+
+def list_all(*, limit: int = 50, after: str | None = None, order: str = "desc",
+             include_archived: bool = False) -> dict:
+    keyset, args = cursor.where(order, after)
+    arch = "" if include_archived else "AND archived_at IS NULL"
+    rows = db.q(f"""SELECT id, created_at FROM agents WHERE TRUE {arch} {keyset}
+                    {cursor.order_by(order)} LIMIT %s""", *args, limit + 1)
+    out = cursor.page(rows, order=order, limit=limit)
+    # the page is decided on the cheap row, then hydrated: `get` is two queries
+    # per agent, so paging first keeps that bounded by `limit`
+    out["data"] = [get(r["id"]) for r in out["data"]]
+    return out
 
 
 def purge(agent_id: str) -> None:

@@ -6,7 +6,7 @@ import json
 
 from sandbox import local
 
-from . import agents, db, ids
+from . import agents, cursor, db, ids
 
 LEASE_SECONDS = 30
 
@@ -43,7 +43,8 @@ def threads(session_id: str) -> list[dict]:
 
 
 def list_all(agent_id: str | None = None, status: str | None = None,
-             limit: int = 50) -> list[dict]:
+             *, limit: int = 50, after: str | None = None, order: str = "desc",
+             include_archived: bool = True) -> dict:
     """Embeds the agent's name: the list screen shows it, and an N+1 for one
     column is not worth it."""
     sql = ["""SELECT s.*, s.agent_snapshot->>'name' AS agent_name
@@ -53,8 +54,13 @@ def list_all(agent_id: str | None = None, status: str | None = None,
         sql.append("AND s.agent_id = %s"); args.append(agent_id)
     if status:
         sql.append("AND s.status = %s"); args.append(status)
-    sql.append("ORDER BY s.created_at DESC LIMIT %s"); args.append(limit)
-    return db.q(" ".join(sql), *args)
+    if not include_archived:
+        sql.append("AND s.archived_at IS NULL")
+    keyset, kargs = cursor.where(order, after, alias="s")
+    sql.append(keyset); args += kargs
+    sql.append(cursor.order_by(order, alias="s"))
+    sql.append("LIMIT %s"); args.append(limit + 1)
+    return cursor.page(db.q(" ".join(sql), *args), order=order, limit=limit)
 
 
 def claim(session_id: str, owner: str) -> bool:

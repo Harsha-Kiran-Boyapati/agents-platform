@@ -2,6 +2,7 @@ from starlette.requests import Request
 
 from store import sessions
 
+from . import _page
 from ._json import J
 
 
@@ -32,7 +33,14 @@ async def create(request: Request):
 
 def list_(request: Request):
     qp = request.query_params
-    return J({"data": sessions.list_all(qp.get("agent_id"), qp.get("status"))})
+    try:
+        out = _page.run(sessions.list_all, agent_id=qp.get("agent_id"),
+                        status=qp.get("status"),
+                        include_archived=qp.get("include_archived") != "false",
+                        **_page.params(request))
+    except _page.Invalid as e:
+        return J({"error": str(e)}, status_code=400)
+    return J(out)
 
 
 def get(request: Request):

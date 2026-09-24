@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from . import db, ids
+from . import cursor, db, ids
 
 # monotonic per session: never equal to, never behind, the previous row
 _NEXT = """COALESCE(
@@ -66,6 +66,28 @@ def read(session_id: str, *, thread_id: str | None = None, types: list[str] | No
     if limit:
         sql.append("LIMIT %s"); args.append(limit)
     return db.q(" ".join(sql), *args)
+
+
+def page(session_id: str, *, types: list[str] | None = None, thread_id: str | None = None,
+         limit: int = 100, after: str | None = None, order: str = "asc") -> dict:
+    """The paginated read, for the API's list endpoint.
+
+    Processed events only, and keyed on `processed_at`. Unprocessed rows are
+    excluded on purpose: they have no position in the order, so there is no
+    stable place to page through them, and by definition they have not happened.
+    """
+    keyset, kargs = cursor.where(order, after, col="processed_at")
+    sql = [f"""SELECT * FROM events WHERE session_id = %s
+               AND processed_at IS NOT NULL {keyset}"""]
+    args: list[Any] = [session_id, *kargs]
+    if thread_id:
+        sql.append("AND thread_id = %s"); args.append(thread_id)
+    if types:
+        sql.append("AND type = ANY(%s)"); args.append(types)
+    sql.append(cursor.order_by(order, col="processed_at"))
+    sql.append("LIMIT %s"); args.append(limit + 1)
+    return cursor.page(db.q(" ".join(sql), *args), order=order, limit=limit,
+                       col="processed_at")
 
 
 def unanswered_tool_uses(session_id: str) -> list[dict]:
