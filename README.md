@@ -37,7 +37,7 @@ Dependencies point **downward only**. Every arrow crossed the wrong way is
 the contract leaking.
 
 ```
-web/          the UI: two nav items, four screens, no build step
+ui/           the UI: React + Vite, two screens, built to ui/dist
 api/          HTTP: routes, SSE           the surface
 runtime/      worker, sweeper             turn bracketing, lease, recovery
 harness/      loop, client, tools         PURE: events in, events out

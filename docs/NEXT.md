@@ -16,17 +16,15 @@ and what is next — do not rely on a task list surviving.
 
 ## Next, in order
 
-1. **Delete `web/`.** It is the stale vanilla UI, still mounted as a
-   fallback, and it will silently serve if a build is ever missing.
-2. **P4 — the gate.** `always_ask` policies, `requires_action` with its
+1. **P4 — the gate.** `always_ask` policies, `requires_action` with its
    `event_ids` worklist, `user.tool_confirmation`. The UI needs an
    approve/deny affordance bound to those ids, and the worklist means
    answering one re-emits idle with the remainder.
-3. **P5 — agent versions and overrides.** Unlocks the UI's version
+2. **P5 — agent versions and overrides.** Unlocks the UI's version
    selector.
-4. **P6 — threads and multiagent.** `session_threads` rows, delegation,
+3. **P6 — threads and multiagent.** `session_threads` rows, delegation,
    cross-posting. The inspector's threads tab already renders them.
-5. **E2B** in place of `sandbox/local.py` — one file, by design.
+4. **E2B** in place of `sandbox/local.py` — one file, by design.
 
 ## Two things that need a human decision
 
@@ -71,7 +69,7 @@ replayed the whole log on every reconnect, so an idle session refetched itself
 forever. Fixed with `Last-Event-ID`. See the parity doc.
 
 Still open, in order: per-thread transcript tabs (needs P6 and `thread_id` on
-the wire), then the P4 gate, then delete the stale `web/` fallback.
+the wire), then the P4 gate.
 
 ## Housekeeping
 

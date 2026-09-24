@@ -301,7 +301,7 @@ good.
   cross-posting.
 - **P7 — the reader.** `trace` over the log: span tree, usage, cost.
 
-**The UI is built** (`web/`, served at `/`): Agents and Sessions, four
+**The UI is built** (`ui/`, built to `ui/dist` and served at `/`): Agents and Sessions, four
 screens, no build step. It is a consumer — see `docs/UI.md`.
 
 **The API is the surface.** Endpoints are the product; an SDK or a CLI is

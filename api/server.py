@@ -4,6 +4,7 @@ import pathlib
 import threading
 
 from starlette.applications import Starlette
+from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -23,7 +24,25 @@ from store import db
 from . import agents, events, sessions
 
 _ROOT = pathlib.Path(__file__).parent.parent
-_UI = _ROOT / "ui" / "dist" if (_ROOT / "ui" / "dist" / "index.html").exists() else _ROOT / "web"
+_UI = _ROOT / "ui" / "dist"
+
+_NO_BUILD = """The API is up; the UI is not built.
+
+    npm --prefix ui install && npm --prefix ui run build
+
+or `npm --prefix ui run dev` for the dev server on :5173, which proxies /v1
+here. The API itself is unaffected -- every /v1 route works.
+"""
+
+
+def _unbuilt(request):
+    """Mounted in place of the UI when `ui/dist` is missing.
+
+    A raise at import time would be louder, but `api.server` is imported by the
+    test suite, and the tests have no business needing a frontend build. So the
+    message is served rather than thrown.
+    """
+    return PlainTextResponse(_NO_BUILD, status_code=503)
 
 routes = [
     Route("/v1/agents", agents.create, methods=["POST"]),
@@ -40,8 +59,8 @@ routes = [
     Route("/v1/sessions/{id}/events", events.list_, methods=["GET"]),
     Route("/v1/sessions/{id}/events/stream", events.stream, methods=["GET"]),
     Route("/v1/sessions/{id}/transcript", events.transcript, methods=["GET"]),
-    # the built React app; `web/` is kept as the no-build fallback
-    Mount("/", NoCacheStatic(directory=str(_UI), html=True), name="ui"),
+    Mount("/", NoCacheStatic(directory=str(_UI), html=True), name="ui")
+    if (_UI / "index.html").exists() else Route("/{path:path}", _unbuilt),
 ]
 
 @contextlib.asynccontextmanager
