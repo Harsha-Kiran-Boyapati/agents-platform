@@ -46,6 +46,9 @@ def to_transcript(events: list[dict]) -> list[dict]:
     out: list[dict] = []
     prev_at = None
     cur: dict | None = None
+    # A model request's usage belongs to whatever it produced, so it is carried
+    # forward onto the next agent item rather than shown as an event of its own.
+    usage: dict | None = None
     for e in events:
         if e.get("processed_at") is None:
             out.append({"kind": "queued", "type": e["type"], "preview": preview(e)})
@@ -62,6 +65,8 @@ def to_transcript(events: list[dict]) -> list[dict]:
         if e["type"] in ("agent.message", "agent.tool_use", "agent.tool_result",
                          "agent.thinking"):
             speaker = "agent"
+        if e["type"] == "span.model_request_end":
+            usage = e.get("payload", {}).get("model_usage") or None
         if speaker is None:
             continue
         if prev_at and e["processed_at"] - prev_at > GAP:
@@ -71,5 +76,9 @@ def to_transcript(events: list[dict]) -> list[dict]:
         if cur is None or cur["speaker"] != speaker:
             cur = {"kind": "block", "speaker": speaker, "at": e["processed_at"], "items": []}
             out.append(cur)
-        cur["items"].append({"type": e["type"], "id": e["id"], "preview": preview(e)})
+        item = {"type": e["type"], "id": e["id"], "preview": preview(e)}
+        if usage and speaker == "agent":
+            item["usage"] = usage
+            usage = None
+        cur["items"].append(item)
     return out

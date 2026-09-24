@@ -1,0 +1,98 @@
+# Console parity — the diff log
+
+The Claude Managed Agents console is the design target the same way it is the
+behaviour target. Each round: look at the console, name what is different,
+close it, look again. This file is the running log so a later round does not
+re-discover a difference an earlier one already decided against.
+
+Tokens are not guessed — they are read out of the console's own stylesheet
+(`--cds-*`, 598 custom properties) and copied into `ui/src/app.css`.
+
+## Round 1 — the shell was wrong
+
+| # | Console | Ours (before) | Verdict |
+|---|---|---|---|
+| 1 | 48px left icon rail, expandable to a labelled sidebar; nav groups (`Managed Agents` → Agents, Sessions) | top nav bar, two links | **fix** |
+| 2 | Lists are **tables**: select-all checkbox, ID, Name, Model/Agent, Status, Created, Last updated, Actions | card rows with an avatar | **fix** |
+| 3 | Full ID in mono with a copy button, truncated by CSS not by JS | `short()` chops the middle, uncopyable | **fix** |
+| 4 | Status is a **pill** (`Idle`, `Active`) | a coloured dot | **fix** |
+| 5 | Search box + filter dropdowns (Created, Status, Agent, Deployment) | none | **fix** (search + status/agent; no Deployment — we have none) |
+| 6 | Skeleton rows while loading | the word `Loading…` | **fix** |
+| 7 | Detail pages open under a breadcrumb (`Sessions / sesn_…`) | no breadcrumb | **fix** |
+| 8 | Session header = stat tiles: Duration, Tokens, Cost, Last activity — each with a tooltip that breaks the number down | one flat `1.2k / 418` line | **fix**, minus Cost |
+| 9 | Right panel tabs: Session, Events, **Tools**, **Resources**, Threads, each suffixed `(empty)` when empty | Session, Events, Threads, no counts | **fix** |
+| 10 | Session tab is a two-column table with a `Session / Value` header | a bare `<dl>` | **fix** |
+| 11 | A Usage table: input, output, cache read, cache write, active time | nothing | **partial** — we have no cache columns |
+| 12 | Agent/environment references are **chips with a hover card** | plain text | **fix** (chip; hover card deferred) |
+| 13 | Transcript has per-thread tabs, `Thought for 1.3s`, per-message `↑7.2k ↓171` | one flat stream | round 2 |
+| 14 | Cost sparkline over the session's lifetime | — | **skip**: we do not price tokens. Noted, not faked. |
+| 15 | `1.00×` transcript playback speed | — | **skip**: replay is not a thing we have |
+
+Deliberately not copied: the console's other nav groups (Playground, Batches,
+Vaults, Memory stores, Deployments). The scope is agents and sessions.
+
+## Round 2 — the table was a picture of a table
+
+Round 1 made the lists *look* like the console's. They still did not *do* what
+the console's do: a checkbox that selects nothing, no row menu, no way past the
+first screenful.
+
+| # | Console | Ours (before) | Done |
+|---|---|---|---|
+| 16 | `⋯` row menu: open, copy, and the destructive verbs | nothing | yes |
+| 17 | Bulk bar once rows are selected | checkboxes that did nothing | yes — archive / delete |
+| 18 | Pagination under the table | the whole list, always | yes — 25/page |
+| 19 | Model id truncates with `…` | pushed Created off-screen | yes |
+| 20 | Session header `Actions` menu, and an interrupt | only Rename | yes |
+| 21 | `↑7.2k ↓171` under the message it paid for | nothing | yes |
+| 22 | `Thought for 1.3s`, collapsed | `agent.thinking` dropped on the floor | yes — collapsed `Thought` |
+
+Two of these needed the API to grow, because the console's menu is only honest
+if the verbs work: `POST /v1/sessions/{id}/archive` and `DELETE
+/v1/sessions/{id}` now route to the `store.sessions` functions that had been
+written for them and never reachable. Interrupt needed nothing new — it is a
+`user.interrupt` event, and the worker already stops when it reads one, which
+is exactly how the reference has no interrupt verb either.
+
+`span.model_request_end` already carried `model_usage`, so #21 is a projection
+change, not a schema one: `to_transcript` now carries a request's usage forward
+onto the agent item it produced.
+
+## Round 3 — small lies
+
+| # | Was | Now |
+|---|---|---|
+| 23 | Session title rendered in mono even when it was a name a person typed | mono only when the title *is* the id |
+| 24 | A full-width "× Hide inspector" bar the console does not have | the panel icon, at the end of the tab strip |
+| 25 | Clicking a message opened its event, with nothing to say so | a `Select event` control on block hover |
+| 26 | No focus ring | `:focus-visible` outline in the accent colour |
+
+### A bug the parity work turned up
+
+Watching the network while an *idle* session sat open: four requests every
+twelve seconds, forever. The stream hangs up when a session settles (by
+design — that is how a session someone else restarts gets noticed), the browser
+reconnects a few seconds later, and the handler restarted from `cursor = None`
+and **replayed the entire log**. Every replayed event fired the client's
+refresh, which refetched session, transcript, events, previews and threads.
+
+The cost grew with the length of the log — precisely what the cursor in that
+function was introduced to prevent, undone at the reconnect boundary.
+
+The fix is the one SSE already ships: stamp each event with `id:` (its
+`processed_at`) and resume from `Last-Event-ID` on reconnect. The client also
+stops reconnecting to a terminated session, which will never produce anything
+again. Idle traffic over the same twelve seconds went 4 requests → **0**, with
+live streaming unchanged (verified by sending a message and watching the turn
+arrive without a manual refetch).
+
+## Deferred, with reasons
+
+- **Per-thread transcript tabs.** The console's `probe | probe-coord` tabs are
+  the multiagent axis. We have one thread per session until P6, so the control
+  would have exactly one tab. It also needs `thread_id` on the wire, which
+  `event_json` currently drops. Revisit with P6.
+- **Cost, and the cost sparkline.** We do not price tokens, and inventing a
+  number to fill a tile is worse than an absent tile.
+- **`1.00×` transcript playback.** Replay is not a thing we have.
+- **Light theme.** The tokens are in place for it; nothing reads them yet.

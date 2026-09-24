@@ -1,0 +1,29 @@
+/** Inline strokes rather than an icon package: we need nine glyphs, and the
+ *  console's own set is not ours to ship. */
+const s = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6,
+            strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+
+const Svg = ({ children }: { children: React.ReactNode }) =>
+  <svg viewBox="0 0 16 16" aria-hidden="true">{children}</svg>
+
+export const IAgents = () => <Svg><g {...s}>
+  <circle cx="8" cy="5" r="2.4" /><path d="M3 13.2a5 5 0 0 1 10 0" /></g></Svg>
+export const ISessions = () => <Svg><g {...s}>
+  <rect x="2" y="3" width="12" height="10" rx="2" /><path d="M5 6.6h6M5 9.4h4" /></g></Svg>
+export const ISearch = () => <Svg><g {...s}>
+  <circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3 3" /></g></Svg>
+export const ICopy = () => <Svg><g {...s}>
+  <rect x="5.5" y="5.5" width="8" height="8" rx="1.6" />
+  <path d="M10.5 3.5a1.6 1.6 0 0 0-1.6-1h-5a1.6 1.6 0 0 0-1.6 1.6v5a1.6 1.6 0 0 0 1 1.6" />
+</g></Svg>
+export const ICheck = () => <Svg><path {...s} d="m3 8.4 3.2 3.1L13 4.8" /></Svg>
+export const IChevron = () => <Svg><path {...s} d="m4 6.2 4 3.6 4-3.6" /></Svg>
+export const IPlus = () => <Svg><path {...s} d="M8 3.4v9.2M3.4 8h9.2" /></Svg>
+export const IPanel = () => <Svg><g {...s}>
+  <rect x="2" y="3" width="12" height="10" rx="2" /><path d="M10 3v10" /></g></Svg>
+export const IDots = () => <Svg><g fill="currentColor" stroke="none">
+  <circle cx="3.6" cy="8" r="1.25" /><circle cx="8" cy="8" r="1.25" />
+  <circle cx="12.4" cy="8" r="1.25" /></g></Svg>
+export const IBox = () => <Svg><g {...s}>
+  <path d="M8 2.2 13.4 5v6L8 13.8 2.6 11V5z" /><path d="M2.6 5 8 7.8 13.4 5M8 7.8v6" />
+</g></Svg>

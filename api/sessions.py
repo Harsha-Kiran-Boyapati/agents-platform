@@ -52,5 +52,33 @@ async def update(request: Request):
     return J(sessions.get(sid))
 
 
+async def archive(request: Request):
+    """Idle only. A running session is interrupted first -- the reference
+    refuses a force flag, so we do not offer one either."""
+    sid = request.path_params["id"]
+    s = sessions.get(sid)
+    if s is None:
+        return J({"error": "not found"}, status_code=404)
+    if s["archived_at"]:
+        return J(s)
+    out = sessions.archive(sid)
+    if out is None:
+        return J({"error": "cannot archive a running session; interrupt it first"},
+                 status_code=409)
+    from store import events as log
+    log.append(sid, "session.updated", archived=True)
+    return J(out)
+
+
+async def delete(request: Request):
+    sid = request.path_params["id"]
+    if sessions.get(sid) is None:
+        return J({"error": "not found"}, status_code=404)
+    if not sessions.delete(sid):
+        return J({"error": "cannot delete a running session; interrupt it first"},
+                 status_code=409)
+    return J({"id": sid, "deleted": True})
+
+
 def threads(request: Request):
     return J({"data": sessions.threads(request.path_params["id"])})

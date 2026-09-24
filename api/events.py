@@ -1,5 +1,6 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 from sse_starlette.sse import EventSourceResponse
 from starlette.requests import Request
@@ -60,19 +61,37 @@ def transcript(request: Request):
 
 
 async def stream(request: Request):
+    """Tails the log, then hangs up once the session settles.
+
+    The client is an EventSource, so hanging up means it reconnects a few
+    seconds later -- which is intended, and is how a session that starts
+    running again gets picked up. What was NOT intended: the reconnect used to
+    start from `cursor = None` and replay the entire log, so every idle session
+    re-delivered all its events every few seconds and the UI refetched itself
+    on each one. `Last-Event-ID` is the cure SSE already ships: we stamp each
+    event with its `processed_at`, and the browser hands the last one back.
+    """
     sid = request.path_params["id"]
+    raw = request.headers.get("last-event-id") or request.query_params.get("after")
+    # the cursor arrives as text; the column is timestamptz, and psycopg will
+    # not compare the two for us
+    try:
+        start = datetime.fromisoformat(raw.replace("Z", "+00:00")) if raw else None
+    except ValueError:
+        start = None
 
     async def gen():
-        # tail from a cursor. Re-reading the whole log each poll and filtering
-        # client-side made the stream's cost grow with the session's length.
-        cursor = None
+        cursor = start
         idle_rounds = 0
         while not await request.is_disconnected():
             fresh = await asyncio.to_thread(
                 lambda: [e for e in log.read(sid, after=cursor) if e["processed_at"]])
             for e in fresh:
                 cursor = e["processed_at"]
-                yield {"event": e["type"], "data": J(event_json(e)).render(event_json(e)).decode()}
+                body = event_json(e)
+                # `id:` is what comes back as Last-Event-ID on the next connect
+                yield {"id": body["processed_at"], "event": e["type"],
+                       "data": J(body).render(body).decode()}
             s = await asyncio.to_thread(sessions.get, sid)
             idle_rounds = idle_rounds + 1 if (s and s["status"] != "running" and not fresh) else 0
             if idle_rounds > 3:

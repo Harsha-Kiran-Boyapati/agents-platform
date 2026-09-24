@@ -152,31 +152,61 @@ Things the screens need that `API.md` does not yet promise:
 
 ## Built
 
-`web/` — vanilla JS, no build step, served by the API at `/`. Four screens
-on hash routes: `#/agents`, `#/agents/{id}`, `#/sessions`,
-`#/sessions/{id}`.
+`ui/` — **React 19 + Vite + TypeScript**, with Radix for dialog and tabs.
+Builds to `ui/dist` (93 kB gzipped) and is served by the API at `/`, so
+there is one origin and no proxy in production. `npm run dev` proxies
+`/v1` to `:8080` for hot reload.
 
-Everything above is implemented except the version selector (needs P5) and
-a create-agent form (API only for now). Verified in a browser against a
-live two-turn session: the speaker grouping, the **`151s later`** gap
-divider, live refresh over SSE, the composer, and the Events tab's
-Preview column.
+Four screens on hash routes: `#/agents`, `#/agents/{id}`, `#/sessions`,
+`#/sessions/{id}`. Implemented: speaker-grouped transcript with gap
+dividers, live refresh over SSE, a composer, a collapsible inspector, an
+event list with type filters and **per-event JSON detail**, and create
+dialogs for both agents and sessions. Not implemented: the version
+selector (needs P5).
 
-Three API gaps from the list below were closed to serve it: the sessions
-list now embeds `agent_name`, both lists take a `status` filter, and
-`GET /events?preview=1` adds the summariser. The default event wire shape
-is unchanged — a test asserts it still carries exactly
-`{id, type, processed_at, …payload}` and no storage keys.
+### Why React, and why not the AI SDK
+
+It started as vanilla JS with no build step — defensible for P1, but it
+failed on a concrete bug, not on taste:
+
+> Typing into the composer while the agent worked **destroyed the draft.**
+> Every SSE event re-rendered the whole screen, so the textarea was a new
+> DOM node and the text and cursor went with the old one.
+
+That is reconciliation, which is the one thing a framework does that is
+genuinely hard to hand-roll. The React version keeps the draft, the focus
+and the node across refreshes; the same probe that failed before now
+returns `draftSurvived: "draft I was typing", stillFocused: true`.
+
+**Vercel AI SDK: rejected.** `useChat` speaks its own data-stream
+protocol. Adopting it means either bolting a chat-shaped endpoint onto
+the API or discarding the event vocabulary this module exists to model —
+spans, statuses, `requires_action` worklists, cross-posted thread events.
+Its abstraction is a chat box; ours is an event log that renders as one.
+
+**Radix: adopted**, for dialog and tabs only. Headless, so the CSS
+survives, and it brings focus-trapping and keyboard tab navigation the
+hand-rolled versions lacked. No Tailwind, no shadcn.
+
+One gotcha for whoever automates against this: Radix tabs listen on
+pointer events, so a programmatic `element.click()` does **not** switch
+them. Drive them with a real click.
+
+### Two bugs the UI found in the API
+
+Worth recording because they argue for building a UI early: session token
+totals were computed for `session.usage` but never written to the session
+row (every list showed `0 / 0`), and the vanished-sandbox path `return`ed
+from inside a `try`, so the `finally` reset the status from `terminated`
+back to `idle`. Neither had failed a test.
+
+The three API gaps UI.md predicted were closed to serve the screens:
+`agent_name` embedded on session rows, a `status` filter, and
+`GET /events?preview=1`. The default event wire shape is unchanged.
 
 **The claim held.** Every screen is `GET`s plus two writes that already
 existed. Nothing in the UI forced a change to the event model, the
-projections, or the store — only those three read-side conveniences. That
-was the test of "the API is the surface", and it passed.
-
-One bug the UI found that the API tests did not: session token totals were
-computed for the `session.usage` event but never written to the session
-row, so every list showed `0 / 0`. A screen that renders a number is a
-better test of that number than an assertion that never reads it.
+projections, or the store.
 
 ## Where it sits in the phases
 
