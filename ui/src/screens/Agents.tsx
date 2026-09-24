@@ -63,6 +63,11 @@ export function Agents() {
                 options={[['new', 'Newest'], ['name', 'Name']]} />
       </div>
 
+      {(agents as unknown as { capped?: boolean })?.capped && (
+        <div className="errbox"><b>Showing a partial list</b>
+          The API has more pages than this screen will follow. Narrow the
+          filters, or page through the API directly.</div>)}
+
       <table className="tbl">
         <thead><tr>
           <th className="pick">

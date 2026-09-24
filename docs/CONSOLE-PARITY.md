@@ -135,3 +135,40 @@ need a sanitiser bolted alongside it to make the same promise.
 Still not copied: the per-thread activity timeline above the console's
 transcript (the coloured Gantt strip). It is the multiagent view, and it waits
 on P6 with the thread tabs.
+
+## The contract the UI depends on
+
+The backend is someone else's to change; this UI only consumes `/v1`. What it
+reads, so drift is detectable:
+
+| Endpoint | Shape the UI relies on |
+|---|---|
+| `GET /agents`, `/agents/{id}` | `id, name, version, model.id, system, tools[], created_at, updated_at` |
+| `GET /sessions`, `/sessions/{id}` | `id, title, status, agent_snapshot, sandbox_id, usage{input_tokens,output_tokens}, archived_at, created_at, updated_at`; list rows also carry `agent_name` |
+| `GET /sessions/{id}/transcript` | blocks of `kind: block\|gap\|error\|terminated\|queued`; block items carry `type, id, preview, usage?` |
+| `GET /sessions/{id}/events` | `id, type, processed_at`, payload flattened; `?preview=1` adds `preview` |
+| `GET /sessions/{id}/threads` | `id, agent_name, parent_thread_id, status` |
+| `GET /sessions/{id}/events/stream` | SSE, `id:` = `processed_at`, resumes from `Last-Event-ID` |
+| `POST /sessions/{id}/events` | accepts `user.message` and `user.interrupt` |
+| `POST /sessions/{id}/archive`, `DELETE /sessions/{id}` | the row menu's destructive verbs |
+
+### The list endpoints are paged, and page one is not the answer
+
+Checked after the backend grew pagination: every list route now returns
+`{data, has_more, next_page, prev_page}`, and `_page.params` defaults to
+**50** (events 100, `MAX_LIMIT` 200). The client unwrapped `.data` and threw
+the rest away.
+
+This UI searches, sorts and filters across the whole set, so a silently
+truncated list is not "most of it" -- it is a wrong answer rendered
+confidently. Measured with 59 agents present: a bare `GET /agents` returned
+50, short by 9, with no visible sign. `api.ts` follows `after` until
+`has_more` is false.
+
+The follow loop has a page cap, because otherwise one pathological log is an
+unbounded fetch. Hitting the cap is surfaced on the screen rather than
+quietly rendering a prefix -- the same failure the truncation itself was.
+
+New fields the API now offers and the UI does not read yet: agents carry
+`current_version`, `description`, `archived_at`, `metadata`. `current_version`
+is what the version selector will want at P5.

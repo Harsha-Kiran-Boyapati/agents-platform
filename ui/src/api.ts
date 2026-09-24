@@ -29,24 +29,48 @@ async function req<T>(path: string, body?: unknown, method?: string): Promise<T>
   if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
   return r.json() as Promise<T>;
 }
-const data = <T,>(p: Promise<{ data: T }>) => p.then(x => x.data);
+type Page<T> = { data: T[]; has_more: boolean; next_page: string | null };
+
+/**
+ * Every list endpoint is paged (agents 20, sessions 50, events 100 by default,
+ * MAX_LIMIT 200). This UI searches, filters and sorts across the whole set, so
+ * page one is not "most of it" -- it is a wrong answer rendered confidently.
+ * Follow the cursor instead.
+ *
+ * `cap` is a stop, not a page size: without it one pathological log is an
+ * unbounded fetch loop. Hitting it sets `capped`, and the screen says so
+ * rather than quietly showing a prefix.
+ */
+async function all<T>(path: string, cap = 25): Promise<T[] & { capped?: boolean }> {
+  const rows: T[] = [];
+  const join = path.includes('?') ? '&' : '?';
+  let url = `${path}${join}limit=200`;
+  for (let i = 0; i < cap; i++) {
+    const page = await req<Page<T>>(url);
+    rows.push(...page.data);
+    if (!page.has_more || !page.next_page) return rows;
+    url = `${path}${join}limit=200&after=${encodeURIComponent(page.next_page)}`;
+  }
+  return Object.assign(rows, { capped: true });
+}
 
 export const api = {
-  agents: () => data<Agent[]>(req('/agents')),
+  agents: () => all<Agent>('/agents'),
   agent: (id: string) => req<Agent>(`/agents/${id}`),
   createAgent: (b: { name: string; system?: string | null; model?: string }) =>
     req<Agent>('/agents', b),
   sessions: (agentId?: string) =>
-    data<Session[]>(req(`/sessions${agentId ? `?agent_id=${agentId}` : ''}`)),
+    all<Session>(`/sessions${agentId ? `?agent_id=${agentId}` : ''}`),
   session: (id: string) => req<Session>(`/sessions/${id}`),
   createSession: (b: Record<string, unknown>) => req<Session>('/sessions', b),
   updateSession: (id: string, b: Record<string, unknown>) => req<Session>(`/sessions/${id}`, b),
   events: (id: string, preview = false) =>
-    data<Ev[]>(req(`/sessions/${id}/events${preview ? '?preview=1' : ''}`)),
-  transcript: (id: string) => data<Block[]>(req(`/sessions/${id}/transcript`)),
+    all<Ev>(`/sessions/${id}/events${preview ? '?preview=1' : ''}`),
+  transcript: (id: string) => req<{ data: Block[] }>(`/sessions/${id}/transcript`)
+    .then(x => x.data),
   threads: (id: string) =>
-    data<{ id: string; agent_name: string; parent_thread_id: string | null; status: string }[]>(
-      req(`/sessions/${id}/threads`)),
+    req<{ data: { id: string; agent_name: string; parent_thread_id: string | null
+                  status: string }[] }>(`/sessions/${id}/threads`).then(x => x.data),
   archive: (id: string) => req<Session>(`/sessions/${id}/archive`, {}),
   remove: (id: string) => req<{ deleted: boolean }>(`/sessions/${id}`, undefined, 'DELETE'),
   /** The worker stops applying input when it reaches this, so it is just an
