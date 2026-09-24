@@ -5,14 +5,12 @@ import { Prose } from '../prose'
 type Item = { type: string; id: string; preview: string
               usage?: { input_tokens?: number; output_tokens?: number } }
 
-/** The console labels a speaker with a small bordered pill, tinted per agent,
- *  rather than an avatar. At a glance you read names, not initials. */
-const Speaker = ({ who, at, kind }: { who: string; at: string; kind: string }) => (
-  <div className="speaker">
-    <span className={`who-pill ${kind}`}>{who}</span>
-    <span className="at">{clock(at)}</span>
-  </div>
-)
+/** ms between two events, rendered the way the console does it: `356ms`, `1.8s`. */
+const span = (a?: number, b?: number) => {
+  if (a == null || b == null) return null
+  const ms = b - a
+  return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`
+}
 
 const Usage = ({ u }: { u: Item['usage'] }) => u ? (
   <div className="usage" title={`Input ${u.input_tokens ?? 0}, output ${u.output_tokens ?? 0}`}>
@@ -20,34 +18,66 @@ const Usage = ({ u }: { u: Item['usage'] }) => u ? (
   </div>
 ) : null
 
-function Thinking({ text }: { text: string }) {
-  const [open, setOpen] = useState(false)
+/**
+ * A tool call is one line until you ask for more: name, the command, and how
+ * long it took. The old full-width card with a black output band gave a
+ * one-line `echo` the same weight as the answer it was serving.
+ */
+function Tool({ name, cmd, out, err, took, open, onToggle, onPick, sel }: {
+  name: string; cmd: string; out?: string; err?: boolean; took: string | null
+  open: boolean; onToggle: () => void; onPick: () => void; sel: boolean
+}) {
   return (
-    <div className="thinking">
-      <button onClick={() => setOpen(o => !o)}>Thought{open ? '' : '…'}</button>
-      {open && <div className="thought">{text || '(no content)'}</div>}
+    <div className={`toolline${err ? ' err' : ''}${sel ? ' sel' : ''}`}>
+      <button className="head" onClick={onToggle}
+              title={open ? 'Hide output' : 'Show output'}>
+        <span className="tw">{out !== undefined ? (open ? '▾' : '▸') : '·'}</span>
+        <span className="nm">{name}</span>
+        <span className="cmd">{cmd}</span>
+        {took && <span className="took">{took}</span>}
+      </button>
+      {open && out !== undefined && (
+        <div className="out" onClick={onPick} title="Show this event">
+          {out || <span className="dim">(no output)</span>}
+        </div>
+      )}
     </div>
   )
 }
 
-/** A tool call and its result are one card: the command, then what it printed.
- *  The log holds them as two events (N uses -> N results), so we pair here. */
-function Turn({ b, agentName, onPick, hit }: {
+function Thinking({ text, took }: { text: string; took: string | null }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="toolline think">
+      <button className="head" onClick={() => setOpen(o => !o)}>
+        <span className="tw">{open ? '▾' : '▸'}</span>
+        <span className="nm">Thought{took ? ` for ${took}` : ''}</span>
+      </button>
+      {open && <div className="out">{text || '(no content)'}</div>}
+    </div>
+  )
+}
+
+function Turn({ b, agentName, onPick, hit, picked, at }: {
   b: Extract<Block, { kind: 'block' }>; agentName: string
   onPick: (id: string) => void; hit: (s: string) => boolean
+  picked: string | null; at: Record<string, number>
 }) {
   const isUser = b.speaker === 'user'
+  const [open, setOpen] = useState<Record<string, boolean>>({})
   const out: React.ReactNode[] = []
-  let pending: { cmd: string; id: string; usage?: Item['usage'] } | null = null
+  let pending: { name: string; cmd: string; id: string; usage?: Item['usage'] } | null = null
 
-  const flush = (result?: { text: string; err: boolean }) => {
+  const flush = (res?: { text: string; err: boolean; id: string }) => {
     if (!pending) return
     const p = pending
     out.push(
-      <div className="card tool" key={p.id} onClick={() => onPick(p.id)}
-           title="Show this event">
-        <div className="cmd"><span className="sigil">$</span>{p.cmd}</div>
-        {result && <div className="out">{result.text}</div>}
+      <div key={p.id}>
+        <Tool name={p.name} cmd={p.cmd} out={res?.text} err={res?.err}
+              took={span(at[p.id], res ? at[res.id] : undefined)}
+              open={!!open[p.id]} sel={picked === p.id || (!!res && picked === res.id)}
+              onToggle={() => setOpen(o => ({ ...o, [p.id]: !o[p.id] }))}
+              onPick={() => onPick(res ? res.id : p.id)} />
         <Usage u={p.usage} />
       </div>)
     pending = null
@@ -56,20 +86,24 @@ function Turn({ b, agentName, onPick, hit }: {
   for (const i of b.items as Item[]) {
     if (i.type === 'agent.tool_use') {
       flush()
-      const m = i.preview.match(/"command":\s*"((?:[^"\\]|\\.)*)"/)
-      pending = { cmd: m ? m[1] : i.preview, id: i.id, usage: i.usage }
+      const m = i.preview.match(/^(\S+)\s+(.*)$/s)
+      const args = m ? m[2] : i.preview
+      const cmd = args.match(/"command":\s*"((?:[^"\\]|\\.)*)"/)
+      pending = { name: m ? m[1] : 'tool',
+                  cmd: cmd ? cmd[1].replace(/\\"/g, '"') : args, id: i.id, usage: i.usage }
     } else if (i.type === 'agent.tool_result') {
       const err = i.preview.startsWith('error: ')
-      if (pending) flush({ text: err ? i.preview.slice(7) : i.preview, err })
+      if (pending) flush({ text: err ? i.preview.slice(7) : i.preview, err, id: i.id })
       else out.push(
-        <div className={`card tool${err ? ' err' : ''}`} key={i.id}>
+        <div className={`toolline${err ? ' err' : ''}`} key={i.id}>
           <div className="out">{i.preview}</div></div>)
     } else if (i.type === 'agent.thinking') {
-      flush(); out.push(<Thinking key={i.id} text={i.preview} />)
+      flush(); out.push(<Thinking key={i.id} text={i.preview} took={null} />)
     } else {
       flush()
       out.push(
-        <div className={`card say${hit(i.preview) ? ' hit' : ''}`} key={i.id}
+        <div key={i.id}
+             className={`card say${hit(i.preview) ? ' hit' : ''}${picked === i.id ? ' sel' : ''}`}
              onClick={() => onPick(i.id)} title="Show this event">
           <Prose text={i.preview} />
           <Usage u={i.usage} />
@@ -80,23 +114,51 @@ function Turn({ b, agentName, onPick, hit }: {
 
   return (
     <div className={`turn ${b.speaker}`}>
-      <Speaker who={isUser ? 'User' : agentName} at={b.at}
-               kind={isUser ? 'user' : 'agent'} />
+      <div className="speaker">
+        <span className={`who-pill ${isUser ? 'user' : 'agent'}`}>
+          {isUser ? 'User' : agentName}</span>
+        <span className="at">{clock(b.at)}</span>
+      </div>
       {out}
     </div>
   )
 }
 
-export function Transcript({ blocks, agentName, running, onPick }: {
-  blocks: Block[]; agentName: string; running: boolean; onPick: (id: string) => void
+/** Flatten to something a person can paste into an issue. */
+function asText(blocks: Block[], agentName: string): string {
+  const out: string[] = []
+  for (const b of blocks) {
+    if (b.kind === 'gap') { out.push(`--- ${Math.round(b.seconds)}s later ---`); continue }
+    if (b.kind === 'error') { out.push(`!! error: ${b.preview}`); continue }
+    if (b.kind === 'terminated') { out.push('--- session terminated ---'); continue }
+    if (b.kind === 'queued') { out.push(`[queued] ${b.preview}`); continue }
+    out.push(`${b.speaker === 'user' ? 'User' : agentName}  ${clock(b.at)}`)
+    for (const i of b.items) {
+      const tag = i.type === 'agent.tool_use' ? '$ '
+        : i.type === 'agent.tool_result' ? '> '
+        : i.type === 'agent.thinking' ? '(thinking) ' : ''
+      out.push(i.preview.split('\n').map(l => '  ' + tag + l).join('\n'))
+    }
+    out.push('')
+  }
+  return out.join('\n')
+}
+
+const SCALES = [0.85, 1, 1.15, 1.3]
+
+export function Transcript({ blocks, agentName, running, onPick, picked, at }: {
+  blocks: Block[]; agentName: string; running: boolean
+  onPick: (id: string) => void; picked: string | null; at: Record<string, number>
 }) {
   const [q, setQ] = useState('')
+  const [scale, setScale] = useState(() => Number(localStorage.getItem('tscale')) || 1)
+  const [copied, setCopied] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
-  const boxRef = useRef<HTMLDivElement>(null)
   const [atEnd, setAtEnd] = useState(true)
+  const setZoom = (s: number) => {
+    setScale(s); try { localStorage.setItem('tscale', String(s)) } catch { /* private mode */ }
+  }
 
-  // follow the tail only when already there, so reading scrollback is not
-  // yanked away every time an event lands
   useEffect(() => {
     if (atEnd) endRef.current?.scrollIntoView({ block: 'nearest' })
   }, [blocks.length, running, atEnd])
@@ -104,9 +166,7 @@ export function Transcript({ blocks, agentName, running, onPick }: {
   const needle = q.trim().toLowerCase()
   const hit = (s: string) => !!needle && s.toLowerCase().includes(needle)
   const matches = needle
-    ? blocks.filter(b => b.kind === 'block' &&
-        b.items.some(i => hit(i.preview))).length
-    : 0
+    ? blocks.filter(b => b.kind === 'block' && b.items.some(i => hit(i.preview))).length : 0
 
   if (!blocks.length && !running)
     return <div className="thread"><div className="empty">
@@ -118,12 +178,35 @@ export function Transcript({ blocks, agentName, running, onPick }: {
         <input value={q} onChange={e => setQ(e.target.value)}
                placeholder="Find in transcript" />
         {needle && <span className="n">{matches} block{matches === 1 ? '' : 's'}</span>}
+        <span className="sp" />
+        <span className="zoom">
+          <button title="Smaller" disabled={scale <= SCALES[0]}
+                  onClick={() => setZoom(SCALES[Math.max(0, SCALES.indexOf(scale) - 1)])}>−</button>
+          <span className="x">{scale.toFixed(2)}×</span>
+          <button title="Larger" disabled={scale >= SCALES[SCALES.length - 1]}
+                  onClick={() => setZoom(SCALES[Math.min(SCALES.length - 1,
+                    SCALES.indexOf(scale) + 1)])}>+</button>
+        </span>
+        <button className="ghost" title="Copy the transcript as text"
+                onClick={() => {
+                  navigator.clipboard?.writeText(asText(blocks, agentName))
+                  setCopied(true); setTimeout(() => setCopied(false), 1200)
+                }}>{copied ? 'Copied' : 'Copy'}</button>
+        <button className="ghost" title="Download the transcript as text"
+                onClick={() => {
+                  const url = URL.createObjectURL(
+                    new Blob([asText(blocks, agentName)], { type: 'text/plain' }))
+                  const a = document.createElement('a')
+                  a.href = url; a.download = 'transcript.txt'; a.click()
+                  URL.revokeObjectURL(url)
+                }}>Download</button>
       </div>
 
-      <div className="thread" ref={boxRef} onScroll={e => {
-        const el = e.currentTarget
-        setAtEnd(el.scrollHeight - el.scrollTop - el.clientHeight < 40)
-      }}>
+      <div className="thread" style={{ ['--tscale' as string]: scale }}
+           onScroll={e => {
+             const el = e.currentTarget
+             setAtEnd(el.scrollHeight - el.scrollTop - el.clientHeight < 40)
+           }}>
         {blocks.map((b, i) => {
           if (b.kind === 'gap')
             return <div className="gap" key={i}><span>{Math.round(b.seconds)}s later</span></div>
@@ -140,7 +223,8 @@ export function Transcript({ blocks, agentName, running, onPick }: {
                 </div>
                 <div className="card say"><Prose text={b.preview} /></div>
               </div>)
-          return <Turn b={b} agentName={agentName} onPick={onPick} hit={hit} key={i} />
+          return <Turn b={b} agentName={agentName} onPick={onPick} hit={hit}
+                       picked={picked} at={at} key={i} />
         })}
         {running && (
           <div className="turn agent">

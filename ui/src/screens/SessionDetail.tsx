@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { ago, api, dur, num, stamp } from '../api'
+import { type Ev, ago, api, dur, num, stamp } from '../api'
 import { go, useLoad, useSessionStream } from '../hooks'
 import { Actions, Chip, CopyId, Crumbs, Empty, FormDialog, Pill, Tile } from '../ui'
 import { Inspector } from './Inspector'
@@ -34,9 +34,9 @@ function Composer({ id, locked, onSent }: {
           onKeyDown={e => {
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
           }} />
-        <button className="primary" disabled={busy || !text.trim()} onClick={send}>Send</button>
+        <button className="send" disabled={busy || !text.trim()} onClick={send}
+                title="Send  (Enter)" aria-label="Send">↑</button>
       </div>
-      <div className="hint">Enter to send · Shift+Enter for a new line</div>
     </>
   )
 }
@@ -46,6 +46,7 @@ export function SessionDetail({ id }: { id: string }) {
   const refresh = useCallback(() => bump(n => n + 1), [])
   const { value: s } = useLoad(() => api.session(id), [id, nonce])
   const { value: blocks } = useLoad(() => api.transcript(id), [id, nonce])
+  const { value: events } = useLoad(() => api.events(id), [id, nonce])
   const [tab, setTab] = useState('session')
   const [picked, setPicked] = useState<string | null>(null)
   const [shut, setShut] = useState(() => localStorage.getItem('side-shut') === '1')
@@ -54,6 +55,10 @@ export function SessionDetail({ id }: { id: string }) {
 
   if (!s) return <Empty>Loading…</Empty>
   const pick = (evId: string) => { setTab('events'); setPicked(evId) }
+  // the transcript has no timestamps of its own; the event log does
+  const at: Record<string, number> = {}
+  for (const e of (events ?? []) as Ev[])
+    if (e.processed_at) at[e.id] = new Date(e.processed_at).getTime()
   const inTok = s.usage.input_tokens ?? 0, outTok = s.usage.output_tokens ?? 0
 
   return (
@@ -110,11 +115,12 @@ export function SessionDetail({ id }: { id: string }) {
       <div className={`cols${shut ? ' shut' : ''}`} style={{ marginTop: 16 }}>
         <div>
           <Transcript blocks={blocks ?? []} agentName={s.agent_snapshot.name}
-                      running={s.status === 'running'} onPick={pick} />
+                      running={s.status === 'running'} onPick={pick}
+                      picked={picked} at={at} />
           <Composer id={id} locked={s.status === 'terminated' || !!s.archived_at}
                     onSent={refresh} />
         </div>
-        <Inspector s={s} tab={tab} setTab={setTab} picked={picked}
+        <Inspector s={s} tab={tab} setTab={setTab} picked={picked} events={events}
                    onPick={setPicked} nonce={nonce} shut={shut}
                    setShut={v => { localStorage.setItem('side-shut', v ? '1' : '0'); setShut(v) }} />
       </div>

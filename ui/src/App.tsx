@@ -39,7 +39,9 @@ export function App() {
     <div className="shell">
       <Rail section={nav} />
       <div className="content">
-        <div className="wrap">
+        {/* the session screen owns the viewport height so only its transcript
+            scrolls; every other screen scrolls the page normally */}
+        <div className={`wrap${section === 'sessions' && id ? ' tall' : ''}`}>
           {section === 'agents'
             ? (id ? <AgentDetail key={id} id={id} /> : <Agents />)
             : (id ? <SessionDetail key={id} id={id} /> : <Sessions />)}

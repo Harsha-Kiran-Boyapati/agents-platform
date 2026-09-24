@@ -31,7 +31,7 @@
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 
-  --rail: 48px; --side: 340px;
+  --rail: 48px; --side: 360px;
 }
 
 * { box-sizing: border-box; }
@@ -83,6 +83,25 @@ a { color: inherit; text-decoration: none; }
 
 .content { overflow: auto; }
 .wrap { max-width: 1160px; padding: 26px 32px 64px; margin: 0 auto; }
+
+/* The session screen is the console's shape: header and composer stay put and
+   the transcript is the only thing that moves. Letting the page scroll as well
+   gave two scrollbars racing each other, and the composer wandered off-screen
+   exactly when you wanted to type. */
+.content:has(.wrap.tall) { overflow: hidden; }
+.wrap.tall {
+  height: 100%; padding-bottom: 20px; display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.wrap.tall > .cols { flex: 1; min-height: 0; }
+.wrap.tall .cols > div:first-child { display: flex; flex-direction: column;
+  min-height: 0; height: 100%; }
+.wrap.tall .threadwrap { flex: 1; min-height: 0; display: flex;
+  flex-direction: column; }
+.wrap.tall .thread { flex: 1; min-height: 0; max-height: none; }
+.wrap.tall .side { height: 100%; display: flex; flex-direction: column;
+  position: static; }
+.wrap.tall .side .body { flex: 1; min-height: 0; max-height: none; }
 
 /* ------------------------------------------------------------ page head */
 .crumbs { display: flex; align-items: center; gap: 7px; font-size: 13px;
@@ -266,9 +285,25 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
    bordered card. No avatars -- names read faster than initials -- and no
    full-bleed black blocks, which is what made ours look heavy. */
 .threadwrap { position: relative; }
-.tfind { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.tfind { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .tfind input { height: 30px; font-size: 12.5px; background: var(--bg-raised); }
 .tfind .n { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.tfind .sp { flex: 1; }
+.tfind button { height: 30px; }
+.zoom { display: inline-flex; align-items: center; gap: 2px; height: 30px;
+  border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
+  background: var(--bg-raised); padding: 0 2px; }
+.zoom button { height: 24px; width: 22px; padding: 0; justify-content: center;
+  background: none; border: 0; color: var(--text-3); font-size: 14px; }
+.zoom button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.zoom .x { font: 400 11px var(--mono); color: var(--text-3); min-width: 34px;
+  text-align: center; }
+
+/* the transcript scales as a unit, so code and prose keep their relationship */
+.thread { font-size: calc(13.5px * var(--tscale, 1)); }
+.thread .card { font-size: inherit; }
+.thread .card.tool .cmd, .thread .card.tool .out,
+.thread .md pre { font-size: calc(12.5px * var(--tscale, 1)); }
 
 .thread {
   background: var(--bg-raised); border: 1px solid var(--border-soft);
@@ -324,20 +359,34 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
   border-radius: 5px; padding: 1px 4px;
 }
 
-.card.tool { padding: 0; cursor: pointer; overflow: hidden; }
-.card.tool .cmd {
-  font: 400 12.5px/1.5 var(--mono); padding: 7px 11px; color: var(--text);
-  display: flex; gap: 7px; white-space: pre-wrap; word-break: break-word;
+/* A tool call is a line, not a card. It expands when asked. */
+.toolline { margin-bottom: 5px; border-radius: var(--radius-sm);
+  border: 1px solid transparent; }
+.toolline.sel { border-color: var(--accent); background: hsl(213 68% 45% / 8%); }
+.toolline > .head {
+  display: flex; align-items: center; gap: 7px; width: 100%; height: 26px;
+  padding: 0 8px; background: hsl(0 0% 100% / 3%); border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm); font: 400 12.5px var(--mono); color: var(--text-2);
+  text-align: left;
 }
-.card.tool .cmd .sigil { color: var(--gray-450); user-select: none; }
-.card.tool .out {
-  font: 400 12.5px/1.55 var(--mono); padding: 7px 11px; color: var(--text-2);
-  border-top: 1px solid var(--border-soft); white-space: pre-wrap;
-  max-height: 220px; overflow: auto; background: hsl(0 0% 0% / 18%);
+.toolline > .head:hover { background: hsl(0 0% 100% / 6%); color: var(--text); }
+.toolline .tw { color: var(--gray-450); width: 8px; flex: none; font-size: 10px; }
+.toolline .nm { color: var(--clay); flex: none; }
+.toolline .cmd { color: var(--text-2); overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; flex: 1; min-width: 0; }
+.toolline .took { color: var(--gray-450); font-size: 11px; flex: none; }
+.toolline .out {
+  font: 400 12.5px/1.55 var(--mono); color: var(--text-2); white-space: pre-wrap;
+  border-left: 2px solid var(--border); margin: 5px 0 0 9px; padding: 4px 0 4px 9px;
+  max-height: 220px; overflow: auto; cursor: pointer;
 }
-.card.tool.err { border-color: hsl(0 50% 50% / 30%); }
-.card.tool.err .out { color: var(--danger-100); }
-.card.tool .usage { padding: 0 11px 6px; }
+.toolline .out .dim { color: var(--gray-450); }
+.toolline.err > .head { border-color: hsl(0 50% 50% / 35%); }
+.toolline.err .out { color: var(--danger-100); border-left-color: var(--danger); }
+.toolline.think .nm { color: var(--gray-450); }
+.toolline.think > .head { background: none; border-style: dashed; }
+
+.card.say.sel { border-color: var(--accent); background: hsl(213 68% 45% / 10%); }
 
 /* the per-message cost sits quietly at the trailing edge */
 .usage { display: flex; gap: 10px; justify-content: flex-end;
@@ -374,10 +423,21 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
 
 .composer { display: flex; gap: 8px; align-items: flex-end; margin-top: 12px;
   background: var(--bg-raised); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 8px; }
-.composer textarea { border: 0; background: none; resize: none; padding: 6px 4px;
+  border-radius: var(--radius); padding: 7px 7px 7px 11px; flex: none; }
+.composer:focus-within { border-color: hsl(0 0% 100% / 22%); }
+.composer textarea { border: 0; background: none; resize: none; padding: 6px 0;
   font-size: 13.5px; max-height: 160px; }
 .composer textarea:focus { box-shadow: none; }
+/* round, quiet, and inside the field -- a bright rectangle beside it pulled
+   the eye away from the transcript, which is the thing worth reading */
+.composer .send {
+  width: 28px; height: 28px; padding: 0; justify-content: center; flex: none;
+  border-radius: 50%; background: var(--gray-750); border: 0; color: var(--text-2);
+  font-size: 14px; line-height: 1;
+}
+.composer .send:hover:not(:disabled) { background: var(--gray-700); color: var(--text); }
+.composer .send:not(:disabled) { background: var(--gray-20); color: var(--gray-900); }
+.composer .send:not(:disabled):hover { background: var(--gray-0); }
 .hint { font-size: 11.5px; color: var(--gray-450); margin: 6px 2px; }
 .locked { margin-top: 12px; text-align: center; font-size: 12.5px; color: var(--text-3);
   background: var(--bg-raised); border: 1px solid var(--border-soft);
@@ -397,6 +457,58 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
 .tabs button[data-state=active] { background: var(--gray-800); color: var(--text); }
 .tabs .n { color: var(--gray-450); font-size: 11px; }
 .side .body { padding: 12px; max-height: calc(100vh - 150px); overflow: auto; }
+.tabsroot { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.tabbody { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+/* `display:flex` above out-specifies the `hidden` attribute Radix puts on the
+   panels it is not showing, so all four laid out at once and split the height
+   four ways. Put display:none back for the inactive ones. */
+.tabbody[hidden], .tabbody[data-state="inactive"] { display: none; }
+.tabbody > .body { flex: 1; min-height: 0; max-height: none; }
+
+.efilter { display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  border-bottom: 1px solid var(--border-soft); }
+.efilter select { height: 26px; padding: 0 6px; font-size: 12px; width: auto; flex: 1; }
+.efilter .n { font: 400 11px var(--mono); color: var(--text-3); }
+
+/* one line per event, three columns, exactly as the console lists them */
+.etable { flex: 1; min-height: 0; overflow: auto; }
+.ehead, .erow { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr) 58px;
+  gap: 7px; align-items: center; padding: 0 8px 0 10px; }
+.ehead { height: 26px; font-size: 11.5px; color: var(--text-3);
+  border-bottom: 1px solid var(--border-soft); position: sticky; top: 0;
+  background: var(--bg-raised); z-index: 1; }
+.erow { height: 24px; cursor: pointer; border-left: 2px solid transparent; }
+.erow:hover { background: var(--hover); }
+.erow.sel { background: hsl(213 68% 45% / 14%); border-left-color: var(--accent); }
+.erow .ty, .erow .pv, .erow .tm { overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.erow .ty { font: 400 11.5px var(--mono); }
+.erow .ty .fam { color: var(--gray-450); }
+.erow.agent  .ty .verb { color: var(--clay); }
+.erow.user   .ty .verb { color: var(--accent-300); }
+.erow.status .ty .verb { color: var(--success-250); }
+.erow.span   .ty .verb { color: var(--text-3); }
+.erow .pv { font-size: 11.5px; color: var(--text-3); }
+.erow .tm { font: 400 11px var(--mono); color: var(--gray-450); text-align: right; }
+.erow .queued { color: var(--accent-300); }
+
+/* the detail opens under the list, never replacing it */
+.edetail { border-top: 1px solid var(--border); display: flex; flex-direction: column;
+  max-height: 55%; min-height: 150px; background: var(--gray-840); }
+.ehdr { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px;
+  border-bottom: 1px solid var(--border-soft); font-size: 12px; }
+.ehdr b { font-weight: 500; font-family: var(--mono); font-size: 11.5px; }
+.ehdr .fam { color: var(--gray-450); }
+.ehdr .sp { flex: 1; }
+.ehdr .id { font-size: 10.5px; color: var(--gray-450); max-width: 120px;
+  overflow: hidden; text-overflow: ellipsis; }
+.ebody { padding: 8px 10px 10px; overflow: auto; }
+.ebody .when { font-size: 11px; color: var(--text-3); margin-bottom: 6px; }
+.ejson { margin: 0; font: 400 11.5px/1.5 var(--mono); white-space: pre-wrap;
+  word-break: break-word; color: var(--text-2); }
+.ejson .k { color: var(--accent-300); }
+.ejson .s { color: var(--success-250); }
+.ejson .n { color: var(--warning-100); }
 .sidebar-toggle { width: 100%; justify-content: center; border-radius: 0;
   border: 0; border-bottom: 1px solid var(--border-soft); background: none;
   height: 28px; font-size: 11.5px; color: var(--text-3); }

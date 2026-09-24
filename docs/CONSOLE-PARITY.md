@@ -172,3 +172,39 @@ quietly rendering a prefix -- the same failure the truncation itself was.
 New fields the API now offers and the UI does not read yet: agents carry
 `current_version`, `description`, `archived_at`, `metadata`. `current_version`
 is what the version selector will want at P5.
+
+## Round 5 — density, and the event pane
+
+Three complaints, all fair, all the same underlying thing: our transcript spent
+too much vertical space on machinery and not enough on what was said.
+
+| # | Console | Ours (before) | Done |
+|---|---|---|---|
+| 35 | Header and composer stay put; only the transcript scrolls | the page scrolled *and* the transcript did, two bars racing | yes |
+| 36 | Toolbar over the transcript: `− 1.00× +`, copy, download | find box only | yes |
+| 37 | A tool call is **one line** — `bash  echo one` with `1.8s` right-aligned, expandable | a full-width card with a black output band | yes |
+| 38 | `Thought for 1.7s` is one line too | a dashed button reading `Thought…` | yes |
+| 39 | Events are a **table**: Event / Preview / Time, one line each, family dimmed and verb coloured | rows that expanded inline and shoved the list around | yes |
+| 40 | Clicking an event opens a **detail pane below** the list, list keeps its place | inline expansion | yes |
+| 41 | Selecting an event highlights the matching thing in the transcript | no link between the two | yes |
+| 42 | Round send button inside the composer | a bright rectangle beside it | yes |
+
+### Durations without a backend change
+
+The console shows how long each tool call took. Transcript items carry only
+`type, id, preview, usage` — no timestamps. But the events list already has
+`processed_at` for every event, and the session screen already fetches it for
+the inspector. So the id→timestamp map is built there and handed to the
+transcript, and a call's duration is the gap between its `tool_use` and its
+`tool_result`.
+
+Checked against reality rather than eyeballed: `sleep 4` reads **4.0s**,
+`sleep 6` reads **6.0s**, and the trivial calls read 13–36ms.
+
+### The Radix panel bug worth remembering
+
+`.tabbody { display: flex }` out-specifies the `hidden` attribute Radix puts on
+the panels it is not showing, so all four laid out at once and split the
+inspector's height four ways — the Session tab rendered 123px tall with every
+row present but clipped. `display: none` restored for `[hidden]` and
+`[data-state="inactive"]`.
