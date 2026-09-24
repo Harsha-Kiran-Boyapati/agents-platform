@@ -83,7 +83,9 @@ const newAgent = () => modal('New agent', [
 ], async (v) => {
   if (!v.name) throw new Error('name is required');
   const a = await api('/agents', { body: { name: v.name, system: v.system || null } });
-  go(`#/agents/${a.id}`); route();
+  // navigate on the next tick: routing from inside onSave left the scrim
+  // stranded, because its removal ran after a re-render that never returned
+  setTimeout(() => go(`#/agents/${a.id}`), 0);
 });
 
 async function agentDetail(main, id) {

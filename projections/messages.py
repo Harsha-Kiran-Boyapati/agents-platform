@@ -11,6 +11,8 @@ Three rules the reference forced (docs/VERIFICATION.md):
 from __future__ import annotations
 
 COMPACTED = "agent.thread_context_compacted"
+CLEARED_MARK = "agent.tool_result_cleared"
+CLEARED_TEXT = "[tool result cleared to reclaim context]"
 
 ROLE = {
     "user.message": "user",
@@ -50,8 +52,14 @@ def _fold_compaction(events: list[dict]) -> list[dict]:
     return [summary] + tail
 
 
+def _cleared_ids(events: list[dict]) -> set[str]:
+    return {(e["payload"] or {}).get("cleared_event_id") for e in events
+            if e["type"] == CLEARED_MARK}
+
+
 def to_messages(agent: dict, events: list[dict]) -> list[dict]:
     events = _fold_compaction(events)
+    cleared = _cleared_ids(events)
     msgs: list[dict] = []
     if agent.get("system"):
         msgs.append({"role": "system", "content": agent["system"]})
@@ -81,7 +89,8 @@ def to_messages(agent: dict, events: list[dict]) -> list[dict]:
             blocks.append({"type": "tool_use", "call_id": p.get("call_id") or e["id"],
                            "name": p.get("name"), "input": p.get("input") or {}})
         else:
-            text = "".join(b.get("text", "") for b in p.get("content", []))
+            text = (CLEARED_TEXT if e["id"] in cleared
+                    else "".join(b.get("text", "") for b in p.get("content", [])))
             blocks.append({"type": "tool_result", "call_id": p.get("call_id") or p.get("tool_use_id"),
                            "text": text, "is_error": bool(p.get("is_error"))})
     flush()

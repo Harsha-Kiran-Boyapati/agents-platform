@@ -14,6 +14,8 @@ from . import client
 DEFAULT_WINDOW = 32_000
 THRESHOLD = 0.7          # compact once a request passes this share of the window
 KEEP_TAIL = 6            # recent events replayed verbatim, never summarised
+KEEP_RESULTS = 3         # tool results kept in full; older ones are cleared
+CLEARED = "[tool result cleared to reclaim context]"
 
 # A sectioned summary, not prose. Prose summaries lose exactly the things an
 # agent needs next -- the path it was editing, the command that failed, the step
@@ -53,6 +55,41 @@ def should_compact(agent: dict, events: list[dict]) -> bool:
     return last_request_tokens(events) > window_for(agent) * THRESHOLD
 
 
+def clearable_results(events: list[dict]) -> list[dict]:
+    """Old tool results, oldest first, excluding the most recent KEEP_RESULTS.
+
+    Tier one, and usually enough. In a coding agent tool output dominates the
+    token count -- one `cat` of a large file can outweigh every message around
+    it -- so dropping old results reclaims more than summarising prose does, at
+    no model cost and with no loss of conversational structure.
+    """
+    results = [e for e in events
+               if e["type"] == "agent.tool_result" and e.get("processed_at")
+               and not (e["payload"] or {}).get("cleared")]
+    return results[:-KEEP_RESULTS] if len(results) > KEEP_RESULTS else []
+
+
+def clear_results(*, events: list[dict], emit: Callable[..., dict],
+                  keep_bytes: int = 0) -> int:
+    """Replace old tool results with a placeholder.
+
+    The result EVENT is not rewritten -- the log is immutable. A
+    `agent.tool_result_cleared` event marks it, and the projection substitutes
+    the placeholder. So the original output is still in the table, which is the
+    same bargain compaction makes.
+    """
+    n = 0
+    for e in clearable_results(events):
+        text = "".join(b.get("text", "") for b in (e["payload"] or {}).get("content", []))
+        if len(text) <= keep_bytes:
+            continue
+        mark = emit("agent.tool_result_cleared", tool_use_id=(e["payload"] or {}).get("tool_use_id"),
+                    cleared_event_id=e["id"], reclaimed_chars=len(text))
+        events.append(mark)
+        n += 1
+    return n
+
+
 def _safe_cut(eligible: list[dict]) -> dict | None:
     """Pick a cut that cannot orphan a tool result.
 
@@ -71,6 +108,21 @@ def _safe_cut(eligible: list[dict]) -> dict | None:
         if not (answered - opened):          # no result in the tail lacks its use
             return eligible[i]
     return None
+
+
+def reduce(*, agent: dict, events: list[dict], emit: Callable[..., dict],
+           model_call: Callable | None = None) -> str:
+    """Reclaim context, cheapest first.
+
+    1. clear old tool results -- free, structure-preserving, usually enough
+    2. summarise the head -- one model call, loses detail
+
+    Returns which tier fired, so the caller can tell a free win from a paid one.
+    """
+    if clear_results(events=events, emit=emit):
+        return "cleared_tool_results"
+    return "summarised" if compact(agent=agent, events=events, emit=emit,
+                                   model_call=model_call) else "nothing_to_do"
 
 
 def compact(*, agent: dict, events: list[dict], emit: Callable[..., dict],

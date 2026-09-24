@@ -460,3 +460,73 @@ def test_compaction_pins_the_original_request(agent):
     flat = str(to_messages(agent, log.read(s["id"])))
     assert "RFC 5322" in flat          # survives the fold verbatim
     assert "drifted summary" in flat
+
+
+# ---- tiered context reduction: clear tool results before paying for a summary
+def _tool_history(sid, n=6, size=400):
+    for i in range(n):
+        log.append(sid, "user.message", content=[{"type": "text", "text": f"q{i}"}])
+        use = log.append(sid, "agent.tool_use", name="bash",
+                         input={"command": f"cat big{i}"}, call_id=f"c{i}")
+        log.append(sid, "agent.tool_result", tool_use_id=use["id"], call_id=f"c{i}",
+                   is_error=False, content=[{"type": "text", "text": "X" * size}])
+
+
+def test_clearing_old_tool_results_is_tier_one_and_costs_no_model_call(agent):
+    from harness import compact
+    s = sessions.create(agent_id=agent["id"])
+    _tool_history(s["id"], 6)
+    calls = {"n": 0}
+
+    def never(messages, defs, model=None, **kw):
+        calls["n"] += 1
+        return Reply(text="should not be needed")
+
+    evs = log.read(s["id"])
+    tier = compact.reduce(agent=dict(agent, model={"id": "m"}), events=evs,
+                          emit=lambda t, **p: log.append(s["id"], t, **p),
+                          model_call=never)
+    assert tier == "cleared_tool_results"
+    assert calls["n"] == 0                      # free: no summarisation
+    flat = str(to_messages(agent, log.read(s["id"])))
+    assert "cleared to reclaim context" in flat
+    assert flat.count("X" * 400) == 3           # the newest KEEP_RESULTS survive whole
+
+
+def test_clearing_preserves_structure_and_the_original_output_stays_in_the_log(agent):
+    """The result event is never rewritten -- a marker event is appended and the
+    projection substitutes. Same bargain compaction makes."""
+    from harness import compact
+    s = sessions.create(agent_id=agent["id"])
+    _tool_history(s["id"], 6)
+    compact.reduce(agent=dict(agent, model={"id": "m"}), events=log.read(s["id"]),
+                   emit=lambda t, **p: log.append(s["id"], t, **p))
+    after = log.read(s["id"])
+    assert any("X" * 400 in str(e["payload"]) for e in after)    # still in the table
+
+    msgs = to_messages(agent, after)
+    uses, results = set(), []
+    for m in msgs:
+        if isinstance(m["content"], list):
+            for b in m["content"]:
+                if b["type"] == "tool_use":
+                    uses.add(b["call_id"])
+                elif b["type"] == "tool_result":
+                    results.append(b["call_id"])
+    assert len(results) == 6 and all(r in uses for r in results)   # pairing intact
+
+
+def test_summarisation_is_tier_two_once_there_is_nothing_left_to_clear(agent):
+    from harness import compact
+    s = sessions.create(agent_id=agent["id"])
+    _long_history(s["id"], 10)          # messages only, no tool results
+    calls = {"n": 0}
+
+    def summariser(messages, defs, model=None, **kw):
+        calls["n"] += 1
+        return Reply(text="SUMMARY")
+
+    tier = compact.reduce(agent=dict(agent, model={"id": "m"}), events=log.read(s["id"]),
+                          emit=lambda t, **p: log.append(s["id"], t, **p),
+                          model_call=summariser)
+    assert tier == "summarised" and calls["n"] == 1

@@ -42,9 +42,8 @@ def step(*, agent: dict, events: list[dict], tools: ToolRegistry,
         if interrupted():
             return "interrupted"
         if compact.should_compact(agent, events):
-            mark = compact.compact(agent=agent, events=events, emit=emit, model_call=call)
-            if mark:
-                events.append(mark)   # so to_messages below actually folds it
+            # cheapest first: clearing old tool results is free and usually enough
+            compact.reduce(agent=agent, events=events, emit=emit, model_call=call)
         msgs = projection.to_messages(agent, events)
         emit("span.model_request_start")
         reply = None
@@ -56,10 +55,8 @@ def step(*, agent: dict, events: list[dict], tools: ToolRegistry,
                 # a context overflow is not retryable as-is, but it IS fixable:
                 # compact and try the smaller request rather than dying
                 if getattr(e, "overflow", False) and attempt < MAX_ATTEMPTS:
-                    mark = compact.compact(agent=agent, events=events, emit=emit,
-                                           model_call=call)
-                    if mark:
-                        events.append(mark)
+                    if compact.reduce(agent=agent, events=events, emit=emit,
+                                      model_call=call) != "nothing_to_do":
                         msgs = projection.to_messages(agent, events)
                         continue
                 retryable = getattr(e, "retryable", False)
