@@ -126,8 +126,14 @@ def drive(session_id: str, model_call=None) -> str:
     tid = thread["id"]
     agent = s["agent_snapshot"]
 
+    class LeaseLost(RuntimeError):
+        """Fencing. Without this a turn that outlives its lease keeps writing
+        while a second worker, having legitimately claimed the session, writes
+        too -- two workers interleaving events in one log."""
+
     def emit(type_, **payload):
-        sessions.heartbeat(session_id, OWNER)
+        if not sessions.heartbeat(session_id, OWNER):
+            raise LeaseLost(session_id)
         return log.append(session_id, type_, thread_id=tid, **payload)
 
     # Checked before the try: this path returns, and a return inside the try
@@ -166,11 +172,19 @@ def drive(session_id: str, model_call=None) -> str:
             kw = {"model_call": model_call} if model_call else {}
             stop = loop.step(agent=agent, events=log.read(session_id),
                              tools=_tools_for(s), emit=emit, interrupted=check, **kw)
+    except LeaseLost:
+        # Say nothing and touch nothing: the session belongs to someone else now,
+        # and writing an error would corrupt their turn. Set stop first -- the
+        # finally below runs on the way out and would otherwise try to emit.
+        stop = "lease_lost"
+        return "lease_lost"
     except Exception as e:
         stop = "error"
         emit("session.error", error={"type": "worker_failed", "message": str(e)[:500],
                                      "retry_status": {"type": "terminal"}})
     finally:
+        if stop == "lease_lost":
+            return "lease_lost"
         # the reference has no interrupt-specific stop reason: an interrupted
         # period ends with end_turn, same as one that finished on its own
         reason = {"type": "end_turn" if stop in ("end_turn", "stop", "interrupted")

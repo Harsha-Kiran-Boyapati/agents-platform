@@ -89,17 +89,24 @@ def read_for_model(session_id: str) -> list[dict]:
     Other readers (the trace, the transcript, the operator) still want the whole
     log, which is the point of keeping it.
     """
-    mark = db.one("""SELECT processed_at FROM events
+    mark = db.one("""SELECT payload FROM events
                      WHERE session_id = %s AND type = 'agent.thread_context_compacted'
                        AND processed_at IS NOT NULL
                      ORDER BY processed_at DESC LIMIT 1""", session_id)
     if not mark:
         return read(session_id)
-    rows = db.q("""SELECT * FROM events WHERE session_id = %s
+
+    # The boundary is `through_event_id`, NOT the mark. The events between them
+    # are the tail the fold replays verbatim, so starting at the mark would cut
+    # off precisely the turns compaction meant to keep.
+    through = db.one("""SELECT processed_at FROM events WHERE id = %s""",
+                     (mark["payload"] or {}).get("through_event_id"))
+    if not through or through["processed_at"] is None:
+        return read(session_id)
+    return db.q("""SELECT * FROM events WHERE session_id = %s
                    AND (processed_at >= %s OR processed_at IS NULL)
                    ORDER BY processed_at ASC NULLS LAST""",
-                session_id, mark["processed_at"])
-    return rows
+                session_id, through["processed_at"])
 
 
 def totals(session_id: str) -> dict:

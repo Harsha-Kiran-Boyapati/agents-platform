@@ -39,9 +39,16 @@ def _fold_compaction(events: list[dict]) -> list[dict]:
     mark = max(marks, key=lambda e: e["processed_at"])
     through = (mark["payload"] or {}).get("through_event_id")
     ids = [e["id"] for e in events]
-    if through not in ids:
+    if through in ids:
+        cut = ids.index(through)
+    elif mark["id"] in ids:
+        # Fallback: a caller handed us a slice that starts after the cut point.
+        # Cut at the mark rather than bailing out, so the summary is not
+        # silently lost. read_for_model no longer produces this shape -- it
+        # slices at through_event_id -- but a hand-built slice still can.
+        cut = ids.index(mark["id"])
+    else:
         return events
-    cut = ids.index(through)
     p = mark["payload"] or {}
     blocks = []
     if p.get("original_task"):        # pinned verbatim; summaries drift from it

@@ -622,3 +622,31 @@ def test_read_after_cursor_is_incremental(agent):
     tail = log.read(s["id"], after=all_[3]["processed_at"])
     assert len(tail) == len(all_) - 4
     assert tail[0]["id"] == all_[4]["id"]
+
+
+# ---- fencing: a worker that lost its lease must stop writing
+def test_a_worker_that_lost_its_lease_writes_nothing_more(agent, monkeypatch):
+    """Without fencing, a turn outliving its lease keeps appending while a second
+    worker -- having legitimately claimed the session -- appends too, and the two
+    interleave in one log."""
+    monkeypatch.setattr("harness.loop.client.call",
+                        lambda m, d, model=None, **k: Reply(text="ok"))
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    assert worker.start_turn(s["id"])
+
+    # someone else takes the session mid-turn
+    db.q("UPDATE sessions SET lease_owner = 'other-worker' WHERE id = %s", s["id"])
+
+    assert worker.drive(s["id"]) == "lease_lost"
+    types = [e["type"] for e in log.read(s["id"])]
+    assert "session.status_running" not in types     # refused at the first write
+    assert "session.error" not in types              # and did not editorialise
+    assert sessions.get(s["id"])["lease_owner"] == "other-worker"   # left alone
+
+
+def test_heartbeat_reports_loss_rather_than_failing_silently(agent):
+    s = sessions.create(agent_id=agent["id"])
+    assert sessions.claim(s["id"], "mine")
+    assert sessions.heartbeat(s["id"], "mine") is True
+    assert sessions.heartbeat(s["id"], "not-mine") is False

@@ -69,9 +69,13 @@ def claim(session_id: str, owner: str) -> bool:
             RETURNING id""", owner, session_id) is not None
 
 
-def heartbeat(session_id: str, owner: str) -> None:
-    db.one(f"""UPDATE sessions SET lease_expires = now() + interval '{LEASE_SECONDS} seconds'
-               WHERE id = %s AND lease_owner = %s RETURNING id""", session_id, owner)
+def heartbeat(session_id: str, owner: str) -> bool:
+    """Renew the lease. False means we no longer hold it -- the caller must stop
+    writing, because someone else may already be driving this session."""
+    return db.one(
+        f"""UPDATE sessions SET lease_expires = now() + interval '{LEASE_SECONDS} seconds'
+            WHERE id = %s AND lease_owner = %s RETURNING id""",
+        session_id, owner) is not None
 
 
 def release(session_id: str, status: str = "idle") -> None:
