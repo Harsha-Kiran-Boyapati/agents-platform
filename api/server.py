@@ -18,7 +18,7 @@ class NoCacheStatic(StaticFiles):
         r.headers["cache-control"] = "no-store"
         return r
 
-from runtime import sweeper
+from harness import sweeper
 from store import db
 
 from . import agents, events, sessions

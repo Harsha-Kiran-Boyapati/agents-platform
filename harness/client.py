@@ -4,6 +4,10 @@ The log stores Anthropic-shaped content blocks (it mirrors that contract);
 the wire here is OpenRouter's OpenAI-shaped chat/completions. The
 translation lives in this file and nowhere else, so swapping providers
 touches one module.
+
+This file also owns the failure taxonomy. There are four kinds, because
+there are four things the runtime can do about them -- if two produced the
+same action they would be one class.
 """
 from __future__ import annotations
 
@@ -14,8 +18,8 @@ import urllib.request
 from dataclasses import dataclass, field
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
-RETRYABLE = {408, 409, 429, 500, 502, 503, 504}
 DEFAULT_MODEL = "meta/muse-spark-1.3-contributor"
+RETRY_AFTER_MAX = 120.0
 
 
 def api_key() -> str:
@@ -30,20 +34,83 @@ def api_key() -> str:
     return k
 
 
-class ModelError(RuntimeError):
-    """Carries whether retrying could help, so the layer above can decide
-    between `rescheduled` and a terminal `session.error`."""
+# ---- the taxonomy -----------------------------------------------------------
 
-    def __init__(self, message: str, status: int | None = None):
+class HarnessError(RuntimeError):
+    """Base. Carries the status so a log line can say what actually happened."""
+
+    def __init__(self, message: str, *, status: int | None = None):
         super().__init__(message)
         self.status = status
-        self.retryable = status in RETRYABLE if status else True
-        low = message.lower()
-        # fixable by compacting, unlike other 400s
-        self.overflow = any(k in low for k in
-                            ("context_length", "context length", "too many tokens",
-                             "maximum context", "prompt is too long"))
 
+
+class ModelUnavailable(HarnessError):
+    """Transient. The runtime may wait and call step() again.
+
+    `retry_after` is the provider's own instruction when it sent one; honouring
+    it beats guessing. `maybe_charged` marks the case where the request very
+    likely consumed tokens we will never see -- a timeout after generation --
+    so the runtime can decline to pay for it twice.
+    """
+
+    def __init__(self, message, *, status=None, retry_after=None, maybe_charged=False):
+        super().__init__(message, status=status)
+        self.retry_after = retry_after
+        self.maybe_charged = maybe_charged
+
+
+class ContextOverflow(HarnessError):
+    """The request did not fit. Not retryable as-is, but fixable: the runtime
+    compacts and steps again."""
+
+
+class ModelRejected(HarnessError):
+    """The request itself is bad or refused -- malformed, or content policy.
+    Retrying re-fails identically. Terminal, and the user should see why."""
+
+
+class ProviderError(HarnessError):
+    """Our account or configuration is broken: bad key, no credits, unknown
+    model, no provider meeting our routing constraints. Terminal, and
+    operator-facing -- this must never render to a user as "your request was
+    rejected", because it was not their request that failed."""
+
+
+# 503 is "no provider meets your routing requirements" -- a configuration
+# constraint, not a blip, so retrying the identical request re-fails.
+PROVIDER_STATUS = {401, 402, 404, 503}
+UNAVAILABLE_STATUS = {408, 425, 429, 500, 502, 504}
+OVERFLOW_PHRASES = ("context_length", "context length", "too many tokens",
+                    "maximum context", "prompt is too long")
+
+
+def classify(status: int | None, message: str,
+             retry_after: float | None = None) -> HarnessError:
+    low = message.lower()
+    if status is None:
+        # unreachable or timed out: we may well have been billed for a
+        # completion we never received, which is why this is not a free retry
+        return ModelUnavailable(message, retry_after=retry_after, maybe_charged=True)
+    if status in PROVIDER_STATUS:
+        return ProviderError(message, status=status)
+    if status in UNAVAILABLE_STATUS:
+        return ModelUnavailable(message, status=status, retry_after=retry_after)
+    if status == 400 and any(k in low for k in OVERFLOW_PHRASES):
+        return ContextOverflow(message, status=status)
+    if 400 <= status < 500:
+        return ModelRejected(message, status=status)
+    return ModelUnavailable(message, status=status, retry_after=retry_after)
+
+
+def _retry_after(headers) -> float | None:
+    try:
+        v = headers.get("Retry-After") if headers else None
+        return min(float(v), RETRY_AFTER_MAX) if v else None
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+# ---- the wire ---------------------------------------------------------------
 
 @dataclass
 class Reply:
@@ -51,6 +118,8 @@ class Reply:
     tool_calls: list[dict] = field(default_factory=list)   # {call_id, name, input}
     stop_reason: str = "end_turn"                          # end_turn | tool_use | max_tokens
     usage: dict = field(default_factory=dict)
+    model: str = ""      # which model ACTUALLY answered, which routing makes
+    provider: str = ""   # unrecoverable from the agent snapshot
 
 
 def _to_wire(messages: list[dict]) -> list[dict]:
@@ -84,6 +153,20 @@ def _to_wire(messages: list[dict]) -> list[dict]:
     return out
 
 
+def _usage(u: dict) -> dict:
+    """Keep the cache breakdown. Cached input is priced differently everywhere,
+    so a cost computed from prompt_tokens alone is overstated on every session
+    after the first request -- and the detail cannot be reconstructed later."""
+    d = u.get("prompt_tokens_details") or {}
+    out = {"input_tokens": u.get("prompt_tokens", 0),
+           "output_tokens": u.get("completion_tokens", 0)}
+    for src, dst in (("cached_tokens", "cached_input_tokens"),
+                     ("cache_creation_tokens", "cache_creation_input_tokens")):
+        if d.get(src) or u.get(src):
+            out[dst] = d.get(src) or u.get(src)
+    return out
+
+
 def call(messages: list[dict], tools: list[dict], model: str = DEFAULT_MODEL,
          max_tokens: int = 1024, timeout: float = 90.0) -> Reply:
     body = {"model": model, "messages": _to_wire(messages), "max_tokens": max_tokens}
@@ -98,10 +181,10 @@ def call(messages: list[dict], tools: list[dict], model: str = DEFAULT_MODEL,
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raise ModelError(f"model {e.code}: {e.read()[:300].decode(errors='replace')}",
-                         e.code) from None
+        raise classify(e.code, f"model {e.code}: {e.read()[:300].decode(errors='replace')}",
+                       _retry_after(e.headers)) from None
     except (urllib.error.URLError, TimeoutError) as e:
-        raise ModelError(f"model unreachable: {e}", None) from None
+        raise classify(None, f"model unreachable: {e}") from None
 
     choice = data["choices"][0]
     msg = choice.get("message", {})
@@ -115,8 +198,8 @@ def call(messages: list[dict], tools: list[dict], model: str = DEFAULT_MODEL,
         calls.append({"call_id": tc.get("id"), "name": fn.get("name"), "input": args})
     finish = choice.get("finish_reason") or "stop"
     stop = {"tool_calls": "tool_use", "length": "max_tokens"}.get(finish, "end_turn")
-    u = data.get("usage") or {}
     return Reply(text=msg.get("content") or "", tool_calls=calls,
                  stop_reason="tool_use" if calls else stop,
-                 usage={"input_tokens": u.get("prompt_tokens", 0),
-                        "output_tokens": u.get("completion_tokens", 0)})
+                 usage=_usage(data.get("usage") or {}),
+                 model=data.get("model") or model,
+                 provider=data.get("provider") or "")

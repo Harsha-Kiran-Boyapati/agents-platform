@@ -6,7 +6,7 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.requests import Request
 
 from projections.transcript import preview, to_transcript
-from runtime import worker
+from harness import worker
 from store import events as log
 from store import sessions
 

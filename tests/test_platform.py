@@ -8,12 +8,13 @@ from starlette.testclient import TestClient
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from api.server import app                        # noqa: E402
-from harness import loop                          # noqa: E402
 from harness.client import Reply                  # noqa: E402
 from projections.messages import to_messages      # noqa: E402
 from projections.trace import to_trace            # noqa: E402
 from projections.transcript import to_transcript  # noqa: E402
-from runtime import sweeper, worker               # noqa: E402
+from harness import client as client_mod          # noqa: E402
+from harness import sweeper, worker               # noqa: E402
+from tools import registry_for                    # noqa: E402
 from store import agents, db, events as log, sessions  # noqa: E402
 
 
@@ -53,10 +54,11 @@ def run(session_id, model_call):
     tid = sessions.primary_thread(session_id)["id"]
     for q in log.pending(session_id):
         log.mark_processed(q["id"], session_id, tid)
-    return loop.step(agent=s["agent_snapshot"], events=log.read(session_id),
-                     tools=worker._tools_for(s),
-                     emit=lambda t, **p: log.append(session_id, t, thread_id=tid, **p),
-                     model_call=model_call)
+    return worker._advance(
+        agent=s["agent_snapshot"], events=log.read(session_id),
+        tools=registry_for(s),
+        emit=lambda t, **p: log.append(session_id, t, thread_id=tid, **p),
+        model_call=model_call, interrupted=lambda: False, affordable=lambda: True)
 
 
 # ---- A1, A6: agents
@@ -238,7 +240,7 @@ def test_sweeper_recovers_an_abandoned_session(agent):
 # ---- failure paths (docs/RUNTIME.md)
 def test_transient_model_error_retries_and_logs_rescheduled(agent):
     """A retryable failure is visible in the log as rescheduled, not hidden."""
-    from harness.client import ModelError
+    from harness.client import ModelUnavailable
     s = sessions.create(agent_id=agent["id"])
     log.queue(s["id"], "user.message", content=[{"type": "text", "text": "x"}])
     calls = {"n": 0}
@@ -246,10 +248,10 @@ def test_transient_model_error_retries_and_logs_rescheduled(agent):
     def flaky(messages, defs, model=None, **kw):
         calls["n"] += 1
         if calls["n"] == 1:
-            raise ModelError("model 429: slow down", 429)
+            raise ModelUnavailable("model 429: slow down", status=429)
         return Reply(text="recovered")
 
-    loop.BACKOFF = 1.0          # keep the test fast
+    worker.BACKOFF = 1.0          # keep the test fast
     assert run(s["id"], flaky) == "end_turn"
     types = [e["type"] for e in log.read(s["id"])]
     assert "session.status_rescheduled" in types
@@ -258,26 +260,26 @@ def test_transient_model_error_retries_and_logs_rescheduled(agent):
 
 
 def test_exhausted_retries_end_the_session(agent):
-    from harness.client import ModelError
+    from harness.client import ModelUnavailable
     s = sessions.create(agent_id=agent["id"])
     log.queue(s["id"], "user.message", content=[{"type": "text", "text": "x"}])
 
     def always_429(messages, defs, model=None, **kw):
-        raise ModelError("model 429", 429)
+        raise ModelUnavailable("model 429", status=429)
 
-    loop.BACKOFF = 1.0
+    worker.BACKOFF = 1.0
     assert run(s["id"], always_429) == "error"
     err = [e for e in log.read(s["id"]) if e["type"] == "session.error"][-1]
     assert err["payload"]["error"]["retry_status"]["type"] == "exhausted"
 
 
 def test_non_retryable_model_error_is_terminal(agent):
-    from harness.client import ModelError
+    from harness.client import ModelRejected
     s = sessions.create(agent_id=agent["id"])
     log.queue(s["id"], "user.message", content=[{"type": "text", "text": "x"}])
 
     def bad_request(messages, defs, model=None, **kw):
-        raise ModelError("model 400: bad tool schema", 400)
+        raise ModelRejected("model 400: bad tool schema", status=400)
 
     assert run(s["id"], bad_request) == "error"
     err = [e for e in log.read(s["id"]) if e["type"] == "session.error"][-1]
@@ -301,7 +303,7 @@ def test_heartbeat_holds_the_lease_through_a_slow_tool(agent):
     """The bug this closes: emit() fires before a tool and after it, so a tool
     outliving the lease let the sweeper reclaim the session mid-flight."""
     import time
-    from runtime.worker import _Heartbeat
+    from harness.worker import _Heartbeat
     s = sessions.create(agent_id=agent["id"])
     assert sessions.claim(s["id"], "slow-worker")
     db.q("UPDATE sessions SET lease_expires = now() + interval '1 second' WHERE id = %s",
@@ -316,7 +318,7 @@ def test_interrupt_ends_the_turn_with_end_turn_then_drains_the_follow_up(agent, 
     """Interrupt-then-redirect in one call, as the reference does it: the
     interrupted period ends with end_turn -- no interrupt-specific reason -- and
     the queued follow-up starts the next period."""
-    monkeypatch.setattr("harness.loop.client.call",
+    monkeypatch.setattr("harness.step.client.call",
                         lambda m, d, model=None, **k: Reply(text="ok"))
     s = sessions.create(agent_id=agent["id"])
     log.queue(s["id"], "user.message", content=[{"type": "text", "text": "long job"}])
@@ -397,7 +399,7 @@ def test_compaction_appends_and_the_projection_narrows(agent):
 
 def test_overflow_error_compacts_and_retries_instead_of_dying(agent, monkeypatch):
     """A context overflow is a 400 -- not retryable as-is, but fixable."""
-    from harness.client import ModelError
+    from harness.client import ContextOverflow
     s = sessions.create(agent_id=agent["id"])
     _long_history(s["id"], 8)
     log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
@@ -406,7 +408,7 @@ def test_overflow_error_compacts_and_retries_instead_of_dying(agent, monkeypatch
     def overflowing(messages, defs, model=None, **kw):
         calls["n"] += 1
         if calls["n"] == 1:
-            raise ModelError("model 400: prompt is too long for this model", 400)
+            raise ContextOverflow("model 400: prompt is too long for this model", status=400)
         return Reply(text="fits now")
 
     assert run(s["id"], overflowing) == "end_turn"
@@ -416,11 +418,19 @@ def test_overflow_error_compacts_and_retries_instead_of_dying(agent, monkeypatch
     assert calls["n"] >= 2
 
 
-def test_overflow_is_distinguished_from_an_ordinary_400():
-    from harness.client import ModelError
-    assert ModelError("model 400: prompt is too long", 400).overflow is True
-    assert ModelError("model 400: bad tool schema", 400).overflow is False
-    assert ModelError("model 429: slow down", 429).retryable is True
+def test_the_taxonomy_maps_each_failure_to_one_action():
+    """Four classes, because there are four things the runtime can do about a
+    failure. A fifth would have to earn a fifth action."""
+    from harness import client
+    assert isinstance(client.classify(400, "prompt is too long"), client.ContextOverflow)
+    assert isinstance(client.classify(400, "bad tool schema"), client.ModelRejected)
+    assert isinstance(client.classify(429, "slow down"), client.ModelUnavailable)
+    # our account, not the user's request -- must never read as a rejection
+    assert isinstance(client.classify(402, "insufficient credits"), client.ProviderError)
+    # "no provider meets your routing requirements" is a constraint, not a blip
+    assert isinstance(client.classify(503, "no provider"), client.ProviderError)
+    # a timeout may already have been billed in full, so it is not a free retry
+    assert client.classify(None, "timed out").maybe_charged is True
 
 
 def test_compaction_never_orphans_a_tool_result(agent):
@@ -633,7 +643,7 @@ def test_a_worker_that_lost_its_lease_writes_nothing_more(agent, monkeypatch):
     """Without fencing, a turn outliving its lease keeps appending while a second
     worker -- having legitimately claimed the session -- appends too, and the two
     interleave in one log."""
-    monkeypatch.setattr("harness.loop.client.call",
+    monkeypatch.setattr("harness.step.client.call",
                         lambda m, d, model=None, **k: Reply(text="ok"))
     s = sessions.create(agent_id=agent["id"])
     log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
@@ -654,3 +664,96 @@ def test_heartbeat_reports_loss_rather_than_failing_silently(agent):
     assert sessions.claim(s["id"], "mine")
     assert sessions.heartbeat(s["id"], "mine") is True
     assert sessions.heartbeat(s["id"], "not-mine") is False
+
+
+# ---- the harness contract (docs/HARNESS.md)
+def test_the_pure_half_cannot_reach_the_store():
+    """What keeps step() stateless is not a folder -- folders enforce nothing --
+    it is that these four files CANNOT read the database. Everything needed to
+    continue therefore has to be in `events`, structurally rather than by
+    promise."""
+    import pathlib
+    here = pathlib.Path(__file__).resolve().parent.parent
+    for mod in ("step", "compact", "client", "tools"):
+        src = (here / "harness" / f"{mod}.py").read_text()
+        for forbidden in ("from store", "import store", "from sandbox", "import sandbox"):
+            assert forbidden not in src, f"harness/{mod}.py reaches for {forbidden}"
+
+
+def test_the_local_sandbox_satisfies_the_sandbox_contract():
+    """Four operations, written down in sandbox/__init__.py so that swapping in
+    a real provider is a checkable claim rather than a hopeful one."""
+    import sandbox
+    from sandbox import local
+    for name in sandbox.REQUIRED:
+        assert callable(getattr(local, name, None)), f"local sandbox lacks {name}()"
+
+
+def test_step_makes_exactly_one_model_request(agent):
+    """One step is one request. The loop belongs to whoever owns the session."""
+    from harness import step as step_mod
+    s = sessions.create(agent_id=agent["id"])
+    log.append(s["id"], "user.message", content=[{"type": "text", "text": "hi"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+    m = stub(Reply(tool_calls=[{"call_id": "c1", "name": "bash",
+                               "input": {"command": "echo one"}}]),
+             Reply(text="done"))
+    stop = step_mod.step(agent=s["agent_snapshot"], events=log.read(s["id"]),
+                         tools=registry_for(s),
+                         emit=lambda t, **p: log.append(s["id"], t, thread_id=tid, **p),
+                         model_call=m)
+    assert stop == "tool_use"        # the caller decides whether to go again
+    assert len(m.seen) == 1
+    assert [e["type"] for e in log.read(s["id"])].count("span.model_request_start") == 1
+
+
+def test_every_attempt_gets_its_own_span(agent):
+    """The bug this closes: retrying inside one span meant N billed requests
+    recorded as one, so the usage of every attempt but the winner was paid for
+    and never written down."""
+    from harness.client import ModelUnavailable
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "x"}])
+    calls = {"n": 0}
+
+    def flaky(messages, defs, model=None, **kw):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise ModelUnavailable("model 502: down", status=502)
+        return Reply(text="third time")
+
+    worker.BACKOFF = 1.0
+    assert run(s["id"], flaky) == "end_turn"
+    evs = log.read(s["id"])
+    starts = [e for e in evs if e["type"] == "span.model_request_start"]
+    ends = [e for e in evs if e["type"] == "span.model_request_end"]
+    assert len(starts) == len(ends) == 3 == calls["n"]
+    assert sum(1 for e in ends if (e["payload"] or {}).get("is_error")) == 2
+
+
+def test_backoff_does_not_go_deaf_to_an_interrupt():
+    """A plain sleep sits between the two points an interrupt can be observed,
+    so honouring a provider's Retry-After would make cancel do nothing for as
+    long as the provider asked for."""
+    import time
+    t0 = time.monotonic()
+    worker._sleep(5.0, lambda: True)
+    assert time.monotonic() - t0 < 0.5
+
+
+def test_a_timeout_is_not_retried_as_freely_as_a_rate_limit(agent):
+    """A timeout after generation was probably billed in full. Retrying it the
+    usual number of times pays for the same tokens again."""
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "x"}])
+    calls = {"n": 0}
+
+    def times_out(messages, defs, model=None, **kw):
+        calls["n"] += 1
+        raise client_mod.classify(None, "model unreachable: timed out")
+
+    worker.BACKOFF = 1.0
+    assert run(s["id"], times_out) == "error"
+    assert calls["n"] == 2                     # not MAX_ATTEMPTS
+    resched = [e for e in log.read(s["id"]) if e["type"] == "session.status_rescheduled"]
+    assert resched and resched[0]["payload"]["maybe_charged"] is True
