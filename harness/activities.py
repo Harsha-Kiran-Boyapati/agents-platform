@@ -132,14 +132,18 @@ def open_turn(i: TurnInput) -> SessionSnapshot:
     s = sessions.get(i.session_id)
     if s is None:
         raise KeyError(i.session_id)
-    agent = s["agent_snapshot"]
+    thread = sessions.thread(i.thread_id)
+    agent = thread["agent_snapshot"] if thread else s["agent_snapshot"]
     alive = not s["sandbox_id"] or local.alive(s["sandbox_id"])
-    if alive and s["status"] != "running":
+    if alive and (thread is None or thread["status"] != "running"):
         emit = _emit(i.session_id, i.thread_id)
-        emit("session.status_running")
+        # the session bracket wraps the thread bracket, and belongs to whichever
+        # thread arrives first -- a session is running while ANY thread is
+        if sessions.begin_session(i.session_id):
+            emit("session.status_running")
+        sessions.set_thread_status(i.thread_id, "running")
         emit("session.thread_status_running", agent_name=agent["name"],
              session_thread_id=i.thread_id)
-        sessions.set_status(i.session_id, "running")
     return SessionSnapshot(agent=agent, context_window=compact.window_for(agent),
                            sandbox_alive=alive, budget=s.get("budget"))
 
@@ -190,7 +194,7 @@ def call_model(i: CallModelInput) -> ModelCallResult:
     # by how long the session has been running
     events = log.read_for_model(i.session_id)
 
-    emit("span.model_request_start", idempotency_key=i.idempotency_key)
+    start = emit("span.model_request_start", idempotency_key=i.idempotency_key)
     reply = client.call(_messages(agent, events), registry_for(s).definitions(),
                         model=agent["model"]["id"])
 
@@ -204,6 +208,10 @@ def call_model(i: CallModelInput) -> ModelCallResult:
     # recorded on it rather than derived, so recovering the answer is one row
     # read instead of a scan bracketed by two spans.
     span = emit("span.model_request_end", is_error=False,
+                # an explicit pointer to the start, as the reference's span does:
+                # it pairs the two without relying on position, which is what
+                # makes a start with no end a precise join rather than a scan
+                model_request_start_id=start["id"],
                 idempotency_key=i.idempotency_key, stop_reason=reply.stop_reason,
                 tool_use_event_ids=ids, model=reply.model, provider=reply.provider,
                 model_usage=dict(reply.usage))
@@ -293,16 +301,20 @@ def close_turn(i: CloseTurnInput) -> Usage:
         q = log.pending(i.session_id)
         if q and q[0]["type"] == "user.interrupt":
             log.mark_processed(q[0]["id"], i.session_id, i.thread_id)
-    s = sessions.get(i.session_id)
-    if s and s["status"] == "idle":
-        return Usage(**(s["usage"] or {}))
-    agent = (s or {}).get("agent_snapshot") or {}
+    thread = sessions.thread(i.thread_id)
+    if thread and thread["status"] != "running":
+        return Usage(**(sessions.get(i.session_id)["usage"] or {}))
+    agent = (thread or {}).get("agent_snapshot") or {}
     totals = _totals(i.session_id)
+    sessions.set_thread_status(i.thread_id, "idle")
     emit("session.thread_status_idle", agent_name=agent.get("name"),
          session_thread_id=i.thread_id, stop_reason=i.stop_reason)
+    # usage follows EVERY thread idle; the session bracket closes only when the
+    # last thread goes quiet. Verified: a live multiagent session emitted usage
+    # after the child idled, and status_idle only after the coordinator did too.
     emit("session.usage", usage=totals)
-    emit("session.status_idle", stop_reason=i.stop_reason)
-    sessions.set_status(i.session_id, "idle")
+    if sessions.end_session(i.session_id, i.thread_id):
+        emit("session.status_idle", stop_reason=i.stop_reason)
     return Usage(**totals)
 
 
@@ -315,6 +327,7 @@ def fail_turn(i: FailTurnInput) -> None:
     emit = _emit(i.session_id, i.thread_id)
     emit("session.error", error={"type": i.error_type, "message": i.message[:500],
                                  "retry_status": {"type": i.retry_status}})
+    sessions.set_thread_status(i.thread_id, "terminated")
     emit("session.thread_status_terminated", session_thread_id=i.thread_id)
     emit("session.status_terminated")
     sessions.set_status(i.session_id, "terminated")

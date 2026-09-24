@@ -889,3 +889,51 @@ def test_the_activities_compose_into_a_turn(agent, monkeypatch):
     assert types[-1] == "session.status_idle"
     assert isinstance(usage.input_tokens, int)
     assert log.unanswered_tool_uses(s["id"]) == []
+
+
+def test_the_session_bracket_is_an_aggregate_over_threads(agent):
+    """Verified against a live multiagent session: the coordinator went idle for
+    two seconds while its child worked, and no session.status_idle was emitted
+    until the child finished too. Usage follows every thread idle; the session
+    bracket closes only for the last thread out."""
+    from harness import activities as act
+    from store import ids
+    s = sessions.create(agent_id=agent["id"])
+    i = _turn(s)
+    act.open_turn(i)
+    assert sessions.get(s["id"])["status"] == "running"
+
+    # a second thread, still working
+    other = ids.thread()
+    db.q("""INSERT INTO session_threads (id, session_id, parent_thread_id, agent_name,
+                                         agent_snapshot, status)
+            VALUES (%s, %s, %s, 'child', '{}', 'running')""", other, s["id"], i.thread_id)
+
+    act.close_turn(act.CloseTurnInput(s["id"], i.thread_id, {"type": "end_turn"}))
+    types = [e["type"] for e in log.read(s["id"])]
+    assert "session.thread_status_idle" in types
+    assert "session.usage" in types
+    assert "session.status_idle" not in types          # the child is still running
+    assert sessions.get(s["id"])["status"] == "running"
+
+    # last one out closes the bracket -- close_turn marks it idle itself
+    act.close_turn(act.CloseTurnInput(s["id"], other, {"type": "end_turn"}))
+    assert "session.status_idle" in [e["type"] for e in log.read(s["id"])]
+    assert sessions.get(s["id"])["status"] == "idle"
+
+
+def test_the_span_end_points_back_at_its_start(agent, monkeypatch):
+    """The reference's span carries model_request_start_id. Pairing by pointer
+    rather than by position is what makes a start with no end -- spend we were
+    billed for and never recorded -- a precise join."""
+    from harness import activities as act
+    monkeypatch.setattr("harness.activities.client.call",
+                        lambda m, d, model=None, **k: Reply(text="ok"))
+    s = sessions.create(agent_id=agent["id"])
+    log.append(s["id"], "user.message", content=[{"type": "text", "text": "hi"}])
+    i = _turn(s)
+    act.call_model(act.CallModelInput(s["id"], i.thread_id, "k0"))
+    evs = log.read(s["id"])
+    start = [e for e in evs if e["type"] == "span.model_request_start"][-1]
+    end = [e for e in evs if e["type"] == "span.model_request_end"][-1]
+    assert end["payload"]["model_request_start_id"] == start["id"]

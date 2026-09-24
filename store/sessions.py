@@ -42,6 +42,39 @@ def threads(session_id: str) -> list[dict]:
                 session_id)
 
 
+def thread(thread_id: str) -> dict | None:
+    return db.one("SELECT * FROM session_threads WHERE id = %s", thread_id)
+
+
+def set_thread_status(thread_id: str, status: str) -> None:
+    db.one("""UPDATE session_threads SET status = %s, updated_at = now()
+              WHERE id = %s RETURNING id""", status, thread_id)
+
+
+def begin_session(session_id: str) -> bool:
+    """The first thread in claims the session bracket.
+
+    A session is `running` while ANY thread is -- verified against a live
+    multiagent session, where the coordinator went idle for two seconds while
+    its child worked and no `session.status_idle` was emitted. Conditional, so
+    two threads starting together cannot both emit the event.
+    """
+    return db.one("""UPDATE sessions SET status = 'running', updated_at = now()
+                     WHERE id = %s AND status = 'idle' AND archived_at IS NULL
+                     RETURNING id""", session_id) is not None
+
+
+def end_session(session_id: str, thread_id: str) -> bool:
+    """The last thread out closes the bracket. Same conditional trick: two
+    threads idling in the same microsecond cannot both win."""
+    return db.one("""UPDATE sessions SET status = 'idle', updated_at = now()
+                     WHERE id = %s AND status = 'running'
+                       AND NOT EXISTS (SELECT 1 FROM session_threads
+                                       WHERE session_id = %s AND status = 'running'
+                                         AND id <> %s)
+                     RETURNING id""", session_id, session_id, thread_id) is not None
+
+
 def list_all(agent_id: str | None = None, status: str | None = None,
              *, limit: int = 50, after: str | None = None, order: str = "desc",
              include_archived: bool = True) -> dict:

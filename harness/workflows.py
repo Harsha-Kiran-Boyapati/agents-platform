@@ -1,15 +1,24 @@
-"""The turn as a workflow.
+"""One thread's turn, as a workflow.
 
 Everything here is a decision over facts an activity returned. No I/O, no
 clock, no randomness -- that is the determinism contract, and it is why the
 loop could move here at all: after `step()` became one model request, what was
 left of `drive()` was already pure control flow.
 
-`workflow_id = session_id` is what replaces the lease. Temporal runs at most
-one workflow per id, so there is no claim, no heartbeat, no fencing and no
-sweeper hunting expired leases.
+`workflow_id = thread_id` is what replaces the lease. Temporal runs at most one
+workflow per id, so "one period per thread at a time" is a property of the id:
+no claim, no heartbeat, no fencing, no sweeper hunting expired leases.
 
-See docs/TEMPORAL.md for the mapping and the timeout table.
+The unit is a *thread's* period, not a session's, because a session's threads
+run concurrently and independently -- verified against a live multiagent
+session where the coordinator sat idle for two seconds while its child worked,
+then woke when the child reported back. A session is `running` while any thread
+is, which is why the session bracket is emitted by whichever thread arrives
+first and closes it, rather than by a workflow of its own.
+
+Single-threaded for now: every session has exactly one thread, delegation is
+not wired, and `sesn_` ids stay unclaimed for the `AgentSession` entity that
+would own child threads later. See docs/TEMPORAL.md.
 """
 from __future__ import annotations
 
@@ -105,14 +114,10 @@ def _error_type(kind: str) -> str:
 
 
 @dataclass
-class TurnResult:
-    stop_reason: str
-    steps: int
-
-
 @workflow.defn
-class SessionTurn:
-    """One period: running until the model stops asking for tools."""
+class ThreadTurn:
+    """One period on one thread: running until the model stops asking for
+    tools, the user interrupts, or the budget runs out."""
 
     def __init__(self) -> None:
         self._interrupted = False
