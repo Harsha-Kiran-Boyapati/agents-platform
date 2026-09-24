@@ -30,7 +30,11 @@ def client():
 
 @pytest.fixture
 def agent():
-    return agents.create(name="t", system="sys", tools=[])
+    a = agents.create(name="t", system="sys", tools=[])
+    yield a
+    # the log is the state; a test's leftovers are not part of it. Without this
+    # a run left ~25 agents behind, and they accumulated into the thousands.
+    agents.purge(a["id"])
 
 
 def stub(*replies):

@@ -54,3 +54,17 @@ def list_all(limit: int = 50) -> list[dict]:
     rows = db.q("""SELECT id FROM agents WHERE archived_at IS NULL
                    ORDER BY created_at DESC LIMIT %s""", limit)
     return [get(r["id"]) for r in rows]
+
+
+def purge(agent_id: str) -> None:
+    """Delete an agent and everything downstream of it.
+
+    `sessions.agent_id` has no ON DELETE CASCADE on purpose -- an agent with
+    live sessions should not vanish under them -- so the sessions go first and
+    take their threads and events with them.
+
+    This is a housekeeping verb, not a product one: nothing in the API routes
+    to it. Tests use it so a run does not leave a thousand rows behind.
+    """
+    db.q("DELETE FROM sessions WHERE agent_id = %s", agent_id)
+    db.q("DELETE FROM agents WHERE id = %s", agent_id)
