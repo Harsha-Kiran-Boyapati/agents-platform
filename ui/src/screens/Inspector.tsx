@@ -33,26 +33,58 @@ function Json({ value }: { value: unknown }) {
   )
 }
 
-function EventTable({ rows, picked, onPick }: {
-  rows: (Ev & { preview?: string })[]; picked: string | null
-  onPick: (e: string | null) => void
+type Row = Ev & { preview?: string }
+type Chunk = { g: true; rows: Row[] } | { g: false; row: Row }
+
+/**
+ * One box per model request, as the console draws them.
+ *
+ * A group opens at `span.model_request_start` and absorbs the `span.*` and
+ * `agent.*` events that request produced; it closes at the next request start
+ * or at any `user.*` / `session.*` event, because those are the session
+ * talking rather than the request. The effect is that a turn's machinery reads
+ * as one unit and the lifecycle events stay outside it, where they belong.
+ */
+function chunk(rows: Row[]): Chunk[] {
+  const out: Chunk[] = []
+  let cur: Row[] | null = null
+  const close = () => { if (cur && cur.length) out.push({ g: true, rows: cur }); cur = null }
+  for (const r of rows) {
+    const fam = r.type.slice(0, r.type.indexOf('.') + 1)
+    if (r.type === 'span.model_request_start') { close(); cur = [r]; continue }
+    if (cur && (fam === 'span.' || fam === 'agent.')) { cur.push(r); continue }
+    close()
+    out.push({ g: false, row: r })
+  }
+  close()
+  return out
+}
+
+function EventTable({ rows, picked, onPick, grouped }: {
+  rows: Row[]; picked: string | null
+  onPick: (e: string | null) => void; grouped: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (picked) ref.current?.querySelector('.erow.sel')?.scrollIntoView({ block: 'nearest' })
   }, [picked])
+  const row = (e: Row) => (
+    <div key={e.id} className={`erow ${KIND(e.type)}${picked === e.id ? ' sel' : ''}`}
+         onClick={() => onPick(picked === e.id ? null : e.id)}>
+      <span className="ty"><Type t={e.type} /></span>
+      <span className="pv">{e.preview}</span>
+      <span className="tm">{e.processed_at
+        ? clock(e.processed_at) : <span className="queued">queued</span>}</span>
+    </div>
+  )
+  // a filtered list has holes in every cycle, so the boxes would be lying
+  const chunks = grouped ? chunk(rows) : rows.map(r => ({ g: false as const, row: r }))
   return (
     <div className="etable" ref={ref}>
       <div className="ehead"><span>Event</span><span>Preview</span><span>Time</span></div>
-      {rows.map(e => (
-        <div key={e.id} className={`erow ${KIND(e.type)}${picked === e.id ? ' sel' : ''}`}
-             onClick={() => onPick(picked === e.id ? null : e.id)}>
-          <span className="ty"><Type t={e.type} /></span>
-          <span className="pv">{e.preview}</span>
-          <span className="tm">{e.processed_at
-            ? clock(e.processed_at) : <span className="queued">queued</span>}</span>
-        </div>
-      ))}
+      {chunks.map((c, i) => c.g
+        ? <div className="egroup" key={`g${i}`}>{c.rows.map(row)}</div>
+        : row(c.row))}
       {!rows.length && <Empty>No events match this filter.</Empty>}
     </div>
   )
@@ -138,7 +170,8 @@ export function Inspector({ s, tab, setTab, picked, onPick, nonce, close, events
             <span className="n">{rows.length}</span>
           </div>
           {events
-            ? <EventTable rows={rows} picked={picked} onPick={onPick} />
+            ? <EventTable rows={rows} picked={picked} onPick={onPick}
+                          grouped={filter === 'all'} />
             : <Empty>Loading…</Empty>}
           {open && (
             <div className="edetail">

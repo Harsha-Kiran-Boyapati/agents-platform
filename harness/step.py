@@ -7,7 +7,8 @@ is the only path.
 
 **One step is one model request.** It does not retry, compact, count steps,
 sleep, or know what a credit is. Those are decisions about a session, and they
-belong to whoever owns the session -- which is `worker.drive`. The rule that
+belong to whoever owns the session -- which is the `ThreadTurn` workflow. The
+rule that
 falls out is the one metering depends on:
 
     every model request originates from a runtime decision

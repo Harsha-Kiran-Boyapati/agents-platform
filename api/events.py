@@ -5,29 +5,32 @@ from datetime import datetime
 from sse_starlette.sse import EventSourceResponse
 from starlette.requests import Request
 
-from projections.transcript import preview, to_transcript
 from harness import worker
+from projections.transcript import preview, to_transcript
 from store import events as log
 from store import sessions
 
 from . import _page
 from ._json import J, event_json
 
-POOL = ThreadPoolExecutor(max_workers=4)
-
-
 def queue_one(session_id: str, e: dict) -> dict:
     payload = {k: v for k, v in e.items() if k != "type"}
     return log.queue(session_id, e["type"], **payload)
 
 
-def spawn_turn(session_id: str) -> bool:
-    """Claim in this thread so the response already says `running`, then drive
-    it in the background."""
-    if not worker.start_turn(session_id):
-        return False
-    POOL.submit(worker.drive, session_id)
-    return True
+KIND = {"user.interrupt": "interrupt", "user.tool_confirmation": "confirmation"}
+
+
+async def spawn_turn(session_id: str, kinds: list[str] | None = None) -> bool:
+    """Ring the doorbell, after the events are already durable.
+
+    Signal-with-start, so there is no window between "is a period running?" and
+    "start one" -- the race that used to leave a message arriving mid-turn
+    queued until some later POST happened to notice it.
+    """
+    tid = sessions.primary_thread(session_id)["id"]
+    kind = next((KIND[t] for t in (kinds or []) if t in KIND), "message")
+    return await worker.dispatch(session_id, tid, kind)
 
 
 async def send(request: Request):
@@ -39,7 +42,7 @@ async def send(request: Request):
         return J({"error": "cannot send events to archived session"}, status_code=400)
     b = await request.json()
     out = [queue_one(sid, e) for e in b.get("events", [])]
-    spawn_turn(sid)
+    await spawn_turn(sid, [e["type"] for e in out])
     return J({"data": [{"id": e["id"], "type": e["type"], "processed_at": None} for e in out]},
              status_code=202)
 

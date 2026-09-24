@@ -32,8 +32,6 @@ CREATE TABLE IF NOT EXISTS sessions (
     status          TEXT        NOT NULL,            -- idle|running|terminated
     usage           JSONB       NOT NULL DEFAULT '{}',
     metadata        JSONB       NOT NULL DEFAULT '{}',
-    lease_owner     TEXT,
-    lease_expires   TIMESTAMPTZ,
     archived_at     TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -65,3 +63,8 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_session_idx ON events (session_id, processed_at);
 CREATE INDEX IF NOT EXISTS events_type_idx    ON events (session_id, type);
+
+-- The lease is gone: Temporal's workflow_id = thread_id is what makes a period
+-- exclusive. Dropped here so an existing database converges with a fresh one.
+ALTER TABLE sessions DROP COLUMN IF EXISTS lease_owner;
+ALTER TABLE sessions DROP COLUMN IF EXISTS lease_expires;

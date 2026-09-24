@@ -299,7 +299,9 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
    full-bleed black blocks, which is what made ours look heavy. */
 .threadwrap { position: relative; }
 .tfind { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
-.tfind input { height: 30px; font-size: 12.5px; background: var(--bg-raised); }
+.tfind input { height: 30px; font-size: 12.5px; background: var(--bg-raised);
+  min-width: 0; flex: 1 1 90px; }
+.tfind > button, .tfind .zoom { flex: none; }
 .tfind .n { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
 .tfind .sp { flex: 1; }
 .tfind button { height: 30px; }
@@ -504,6 +506,13 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
 .erow .pv { font-size: 11.5px; color: var(--text-3); }
 .erow .tm { font: 400 11px var(--mono); color: var(--gray-450); text-align: right; }
 .erow .queued { color: var(--accent-300); }
+
+/* one model request, one box: the turn's machinery reads as a unit and the
+   session lifecycle events sit outside it */
+.egroup { border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
+  background: hsl(0 0% 100% / 2%); margin: 4px 6px; padding: 2px 0; }
+.egroup .erow { padding-left: 8px; }
+.egroup .erow.sel { border-left-color: var(--accent); }
 
 /* the detail opens under the list, never replacing it */
 .edetail { border-top: 1px solid var(--border); display: flex; flex-direction: column;

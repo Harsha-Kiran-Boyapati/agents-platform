@@ -1,5 +1,10 @@
-"""Sessions: the run. Owns its sandbox, and the lease that makes a crashed
-worker detectable."""
+"""Sessions: the run, and its threads.
+
+No lease. Exclusivity is `workflow_id = thread_id` in Temporal, which runs at
+most one period per thread; a crashed worker is the cluster's problem, not a
+column's. What survives from the lease era is its trick -- the conditional
+UPDATE -- now guarding the session's derived status instead of ownership.
+"""
 from __future__ import annotations
 
 import json
@@ -8,7 +13,6 @@ from sandbox import local
 
 from . import agents, cursor, db, ids
 
-LEASE_SECONDS = 30
 
 
 def create(*, agent_id: str, version: int | None = None, overrides: dict | None = None,
@@ -96,31 +100,7 @@ def list_all(agent_id: str | None = None, status: str | None = None,
     return cursor.page(db.q(" ".join(sql), *args), order=order, limit=limit)
 
 
-def claim(session_id: str, owner: str) -> bool:
-    """One conditional UPDATE, so claiming is atomic without a lock. No row
-    returned means somebody else owns it."""
-    return db.one(
-        f"""UPDATE sessions
-            SET lease_owner = %s, lease_expires = now() + interval '{LEASE_SECONDS} seconds',
-                status = 'running', updated_at = now()
-            WHERE id = %s AND status = 'idle' AND archived_at IS NULL
-              AND (lease_expires IS NULL OR lease_expires < now())
-            RETURNING id""", owner, session_id) is not None
 
-
-def heartbeat(session_id: str, owner: str) -> bool:
-    """Renew the lease. False means we no longer hold it -- the caller must stop
-    writing, because someone else may already be driving this session."""
-    return db.one(
-        f"""UPDATE sessions SET lease_expires = now() + interval '{LEASE_SECONDS} seconds'
-            WHERE id = %s AND lease_owner = %s RETURNING id""",
-        session_id, owner) is not None
-
-
-def release(session_id: str, status: str = "idle") -> None:
-    db.one("""UPDATE sessions SET status = %s, lease_owner = NULL, lease_expires = NULL,
-                                  updated_at = now()
-              WHERE id = %s RETURNING id""", status, session_id)
 
 
 def set_status(session_id: str, status: str) -> None:
@@ -155,7 +135,3 @@ def delete(session_id: str) -> bool:
                      RETURNING id""", session_id) is not None
 
 
-def abandoned(limit: int = 20) -> list[dict]:
-    """Running sessions whose worker stopped heartbeating."""
-    return db.q("""SELECT * FROM sessions WHERE status = 'running'
-                   AND (lease_expires IS NULL OR lease_expires < now()) LIMIT %s""", limit)

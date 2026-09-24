@@ -60,10 +60,20 @@ export function useSessionStream(id: string, onEvent: () => void, done = false) 
  * Pointer capture rather than window listeners: the drag keeps receiving moves
  * even when the cursor outruns the 6px handle, which it always does.
  */
-export function useResizable(key: string, initial: number, min: number, max: number) {
+export function useResizable(key: string, initial: number, min: number, max: number,
+                             keepForRest = 420) {
   const [w, setW] = useState(() => {
     try { return Number(localStorage.getItem(key)) || initial } catch { return initial }
   })
+  // a width stored on a wider window must not strand the transcript on a
+  // narrower one, so it is re-clamped against the viewport on mount and resize
+  useEffect(() => {
+    const fit = () => setW(cur => Math.max(min,
+      Math.min(cur, Math.max(min, window.innerWidth - keepForRest - 120))))
+    fit()
+    addEventListener('resize', fit)
+    return () => removeEventListener('resize', fit)
+  }, [min, keepForRest])
   const [dragging, setDragging] = useState(false)
   const onPointerDown = useCallback((e: React.PointerEvent) => {
     e.preventDefault()
@@ -71,10 +81,14 @@ export function useResizable(key: string, initial: number, min: number, max: num
     el.setPointerCapture(e.pointerId)
     const startX = e.clientX, startW = w
     setDragging(true)
+    // the panel may not grow so far that the transcript has nowhere to live:
+    // clamping only the panel's own bounds let a wide drag squeeze it to a
+    // sliver, and the toolbar collided with the tab strip
+    const room = (el.parentElement?.getBoundingClientRect().width ?? Infinity) - keepForRest
+    const ceiling = Math.max(min, Math.min(max, room))
     const move = (ev: PointerEvent) => {
       // the panel is on the right, so dragging left widens it
-      const next = Math.min(max, Math.max(min, startW - (ev.clientX - startX)))
-      setW(next)
+      setW(Math.min(ceiling, Math.max(min, startW - (ev.clientX - startX))))
     }
     const up = () => {
       setDragging(false)

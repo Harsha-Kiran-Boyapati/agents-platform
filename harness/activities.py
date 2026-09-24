@@ -116,6 +116,26 @@ class Usage:
     output_tokens: int = 0
 
 
+def _attempt() -> int:
+    """Which try this is. Reads Temporal's activity context when there is one,
+    so the activity stays a plain function everywhere else."""
+    try:
+        from temporalio import activity
+        return activity.info().attempt
+    except Exception:
+        return 1
+
+
+def _non_retryable(e: Exception) -> Exception:
+    """Ask Temporal to stop retrying this one. Falls back to the original
+    exception outside a worker, so the activity stays a plain function."""
+    try:
+        from temporalio.exceptions import ApplicationError
+        return ApplicationError(str(e), type=type(e).__name__, non_retryable=True)
+    except Exception:
+        return e
+
+
 def _emit(session_id: str, thread_id: str):
     return lambda t, **p: log.append(session_id, t, thread_id=thread_id, **p)
 
@@ -194,9 +214,31 @@ def call_model(i: CallModelInput) -> ModelCallResult:
     # by how long the session has been running
     events = log.read_for_model(i.session_id)
 
+    attempt = _attempt()
+    if attempt > 1:
+        # Temporal retries inside the activity, so without this the log would
+        # lose the signal the reference emits for a transient failure
+        emit("session.status_rescheduled",
+             retry_status={"type": "retrying", "attempt": attempt})
+
     start = emit("span.model_request_start", idempotency_key=i.idempotency_key)
-    reply = client.call(_messages(agent, events), registry_for(s).definitions(),
-                        model=agent["model"]["id"])
+    try:
+        reply = client.call(_messages(agent, events), registry_for(s).definitions(),
+                            model=agent["model"]["id"])
+    except Exception as e:
+        # close the span, WITHOUT the key -- an error end must never satisfy the
+        # idempotency lookup. Three outcomes stay distinguishable: end(ok),
+        # end(is_error), and a start with no end at all, which is the process
+        # dying mid-call and the only case where spend is truly unaccounted.
+        emit("span.model_request_end", is_error=True,
+             model_request_start_id=start["id"])
+        if getattr(e, "maybe_charged", False) and attempt >= 2:
+            # a timeout after generation was probably billed in full, so the
+            # policy's usual attempts would pay for the same tokens twice more.
+            # Temporal owns the retry, so the only way to shorten it is to say
+            # so here.
+            raise _non_retryable(e) from e
+        raise
 
     if reply.text:
         emit("agent.message", content=[{"type": "text", "text": reply.text}])

@@ -26,7 +26,7 @@ async def create(request: Request):
     for e in b.get("initial_events") or []:
         ev.queue_one(s["id"], e)
     if b.get("initial_events"):
-        ev.spawn_turn(s["id"])
+        await ev.spawn_turn(s["id"])
         s = sessions.get(s["id"])
     return J(s, status_code=201)
 

@@ -39,8 +39,9 @@ the contract leaking.
 ```
 ui/           the UI: React + Vite, two screens, built to ui/dist
 api/          HTTP: routes, SSE           the surface
-runtime/      worker, sweeper             turn bracketing, lease, recovery
-harness/      loop, client, tools         PURE: events in, events out
+harness/      step, compact, client       PURE: events in, events out
+              activities, workflows       the eight activities, ThreadTurn
+              worker                      the Temporal worker + signal-with-start
 projections/  messages, transcript, trace derived views, nothing cached
 store/        events, sessions, agents    DUMB: rows in, rows out
 tools/        bash

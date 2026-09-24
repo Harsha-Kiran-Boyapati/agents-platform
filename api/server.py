@@ -1,7 +1,6 @@
 """Routes. The API is the surface -- an SDK or CLI is something built on it."""
 import contextlib
 import pathlib
-import threading
 
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
@@ -18,7 +17,6 @@ class NoCacheStatic(StaticFiles):
         r.headers["cache-control"] = "no-store"
         return r
 
-from harness import sweeper
 from store import db
 
 from . import agents, events, sessions
@@ -68,13 +66,16 @@ routes = [
 
 @contextlib.asynccontextmanager
 async def lifespan(app):
+    """No background sweeper any more.
+
+    It existed to find sessions whose worker died and whose lease expired.
+    There is no lease: a period is a Temporal workflow, and a worker dying is
+    the cluster's problem -- the history survives and another worker resumes
+    it. What the sweeper also did, closing dangling tool calls, is now the
+    `close_dangling` activity that every period runs before it steps.
+    """
     db.setup()
-    stop = threading.Event()
-    threading.Thread(target=sweeper.run_forever, args=(10.0, stop), daemon=True).start()
-    try:
-        yield
-    finally:
-        stop.set()
+    yield
 
 
 app = Starlette(routes=routes, lifespan=lifespan)
