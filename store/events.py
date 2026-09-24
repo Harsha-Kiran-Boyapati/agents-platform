@@ -140,3 +140,31 @@ def totals(session_id: str) -> dict:
           FROM events
           WHERE session_id = %s AND type = 'span.model_request_end'""", session_id)
     return {"input_tokens": r["input_tokens"], "output_tokens": r["output_tokens"]}
+
+
+def get(event_id: str) -> dict | None:
+    return db.one("SELECT * FROM events WHERE id = %s", event_id)
+
+
+def result_for(session_id: str, tool_use_id: str) -> dict | None:
+    """The answer to one tool call, if it has one. This is what makes a tool
+    activity safe to re-run: the side effect either already happened, in which
+    case its result is here, or it did not."""
+    return db.one("""SELECT * FROM events WHERE session_id = %s
+                     AND type = 'agent.tool_result' AND payload->>'tool_use_id' = %s
+                     ORDER BY processed_at LIMIT 1""", session_id, tool_use_id)
+
+
+def model_request_by_key(session_id: str, key: str) -> dict | None:
+    """A completed model request with this idempotency key.
+
+    The span END carries the key and is written LAST, after the message and the
+    tool_use events, so its presence means everything that request produced is
+    in the log. A dangling START means we may have been billed for a request we
+    never recorded -- which is worth knowing, and is why it is not written last.
+    """
+    return db.one("""SELECT * FROM events WHERE session_id = %s
+                     AND type = 'span.model_request_end'
+                     AND payload->>'idempotency_key' = %s
+                     AND processed_at IS NOT NULL
+                     ORDER BY processed_at DESC LIMIT 1""", session_id, key)

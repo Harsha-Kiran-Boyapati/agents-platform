@@ -23,12 +23,7 @@ RETRY_AFTER_MAX = 120.0
 
 
 def api_key() -> str:
-    # ANTHROPIC_AUTH_TOKEN holds an sk-or- key in this environment.
     k = os.environ.get("OPENROUTER_API_KEY", "")
-    if not k:
-        alt = os.environ.get("ANTHROPIC_AUTH_TOKEN", "")
-        if alt.startswith("sk-or-"):
-            k = alt
     if not k:
         raise RuntimeError("no OpenRouter key: set OPENROUTER_API_KEY")
     return k

@@ -757,3 +757,135 @@ def test_a_timeout_is_not_retried_as_freely_as_a_rate_limit(agent):
     assert calls["n"] == 2                     # not MAX_ATTEMPTS
     resched = [e for e in log.read(s["id"]) if e["type"] == "session.status_rescheduled"]
     assert resched and resched[0]["payload"]["maybe_charged"] is True
+
+
+# ---- activities (docs/TEMPORAL.md). No server: these are plain functions.
+def _turn(s):
+    from harness.activities import TurnInput
+    return TurnInput(s["id"], sessions.primary_thread(s["id"])["id"])
+
+
+def test_call_model_is_idempotent_on_its_key(agent, monkeypatch):
+    """Temporal delivers at least once: an activity can succeed, its worker die
+    before reporting completion, and run again. For this one that is a second
+    billed request, so the key has to make the second call free."""
+    from harness import activities as act
+    calls = {"n": 0}
+
+    def once(messages, defs, model=None, **kw):
+        calls["n"] += 1
+        return Reply(text="answer", usage={"input_tokens": 11, "output_tokens": 3})
+
+    monkeypatch.setattr("harness.activities.client.call", once)
+    s = sessions.create(agent_id=agent["id"])
+    log.append(s["id"], "user.message", content=[{"type": "text", "text": "hi"}])
+    i = _turn(s)
+    k = act.CallModelInput(s["id"], i.thread_id, "run-1:0")
+
+    first = act.call_model(k)
+    second = act.call_model(k)
+    assert calls["n"] == 1                       # the model was not asked twice
+    assert second == first                       # and the answer is the same one
+    ends = [e for e in log.read(s["id"]) if e["type"] == "span.model_request_end"]
+    assert len(ends) == 1
+
+
+def test_a_different_key_is_a_different_request(agent, monkeypatch):
+    from harness import activities as act
+    calls = {"n": 0}
+
+    def counting(messages, defs, model=None, **kw):
+        calls["n"] += 1
+        return Reply(text=f"answer {calls['n']}")
+
+    monkeypatch.setattr("harness.activities.client.call", counting)
+    s = sessions.create(agent_id=agent["id"])
+    log.append(s["id"], "user.message", content=[{"type": "text", "text": "hi"}])
+    i = _turn(s)
+    act.call_model(act.CallModelInput(s["id"], i.thread_id, "run-1:0"))
+    act.call_model(act.CallModelInput(s["id"], i.thread_id, "run-1:1"))
+    assert calls["n"] == 2
+
+
+def test_run_tool_never_runs_the_command_twice(agent):
+    """The double execution the whole design is arranged to avoid. A logged
+    result means the side effect already happened."""
+    from harness import activities as act
+    s = sessions.create(agent_id=agent["id"])
+    i = _turn(s)
+    use = log.append(s["id"], "agent.tool_use", name="bash",
+                     input={"command": "echo hello >> counted.txt"}, call_id="c1")
+    a = act.run_tool(act.RunToolInput(s["id"], i.thread_id, use["id"]))
+    b = act.run_tool(act.RunToolInput(s["id"], i.thread_id, use["id"]))
+    assert a == b
+    results = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"]
+    assert len(results) == 1
+    read = act.run_tool(act.RunToolInput(s["id"], i.thread_id, log.append(
+        s["id"], "agent.tool_use", name="bash",
+        input={"command": "cat counted.txt"}, call_id="c2")["id"]))
+    text = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"][-1]
+    assert text["payload"]["content"][0]["text"].count("hello") == 1
+    assert read.is_error is False
+
+
+def test_open_and_close_turn_are_idempotent(agent):
+    from harness import activities as act
+    s = sessions.create(agent_id=agent["id"])
+    i = _turn(s)
+    act.open_turn(i)
+    act.open_turn(i)
+    types = [e["type"] for e in log.read(s["id"])]
+    assert types.count("session.status_running") == 1
+    act.close_turn(act.CloseTurnInput(s["id"], i.thread_id, {"type": "end_turn"}))
+    act.close_turn(act.CloseTurnInput(s["id"], i.thread_id, {"type": "end_turn"}))
+    types = [e["type"] for e in log.read(s["id"])]
+    assert types.count("session.status_idle") == 1
+    assert sessions.get(s["id"])["status"] == "idle"
+
+
+def test_apply_input_stops_at_an_interrupt(agent):
+    from harness import activities as act
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "one"}])
+    log.queue(s["id"], "user.interrupt")
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "two"}])
+    r = act.apply_input(_turn(s))
+    assert r.applied == 1 and r.interrupted is True
+    assert [q["type"] for q in log.pending(s["id"])] == ["user.interrupt", "user.message"]
+
+
+def test_the_activities_compose_into_a_turn(agent, monkeypatch):
+    """What the workflow does, driven by hand: the same sequence of activities,
+    with no Temporal in the room. If this passes, the workflow is only
+    scheduling."""
+    from harness import activities as act
+    replies = iter([Reply(tool_calls=[{"call_id": "c1", "name": "bash",
+                                       "input": {"command": "echo composed"}}]),
+                    Reply(text="done")])
+    monkeypatch.setattr("harness.activities.client.call",
+                        lambda m, d, model=None, **k: next(replies))
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    i = _turn(s)
+
+    snap = act.open_turn(i)
+    assert snap.sandbox_alive
+    act.close_dangling(i)
+    act.apply_input(i)
+    stop = "end_turn"
+    for n in range(8):
+        r = act.call_model(act.CallModelInput(s["id"], i.thread_id, f"run:{n}"))
+        if not r.tool_use_event_ids:
+            stop = r.stop_reason
+            break
+        for t in r.tool_use_event_ids:
+            act.run_tool(act.RunToolInput(s["id"], i.thread_id, t))
+    usage = act.close_turn(act.CloseTurnInput(s["id"], i.thread_id, {"type": stop}))
+
+    types = [e["type"] for e in log.read(s["id"])]
+    assert stop == "end_turn"
+    assert types.count("span.model_request_start") == 2
+    assert types.count("agent.tool_use") == types.count("agent.tool_result") == 1
+    assert types[-1] == "session.status_idle"
+    assert isinstance(usage.input_tokens, int)
+    assert log.unanswered_tool_uses(s["id"]) == []

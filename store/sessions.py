@@ -90,6 +90,13 @@ def release(session_id: str, status: str = "idle") -> None:
               WHERE id = %s RETURNING id""", status, session_id)
 
 
+def set_status(session_id: str, status: str) -> None:
+    """Status without touching the lease. Temporal owns exclusivity now; this
+    column is what the API and the list screen read."""
+    db.one("UPDATE sessions SET status = %s, updated_at = now() WHERE id = %s RETURNING id",
+           status, session_id)
+
+
 def set_usage(session_id: str, usage: dict) -> dict:
     """Cumulative totals, recomputed from the log rather than incremented --
     the log is the source of truth, so this column is a cache of it."""

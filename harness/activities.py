@@ -1,0 +1,348 @@
+"""The eight activities: everything a turn does that touches the world.
+
+Plain typed functions, deliberately. Temporal registration lives in
+`harness/workflows.py`, so these stay unit-testable with nothing but a
+database -- and so the loop's logic can be exercised without a server.
+
+Two rules shape every one of them, both from docs/TEMPORAL.md:
+
+**Idempotent given the log.** Temporal delivers at least once: an activity can
+succeed, its worker die before reporting completion, and the activity run
+again. For `call_model` that is a second billed request; for `run_tool` it is
+running the command twice. So anything with a side effect asks the log first
+whether it already happened.
+
+**Descriptors, not payloads.** What these return is stored in workflow history,
+so they return ids and counts and write the content to the log. History records
+what we decided; the log records what happened, and the log wins.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from sandbox import local
+from store import events as log
+from store import sessions
+from tools import registry_for
+
+from . import client, compact
+
+
+# ---- types ------------------------------------------------------------------
+
+@dataclass
+class TurnInput:
+    session_id: str
+    thread_id: str
+
+
+@dataclass
+class SessionSnapshot:
+    agent: dict
+    context_window: int
+    sandbox_alive: bool
+    budget: dict | None = None
+
+
+@dataclass
+class CallModelInput:
+    session_id: str
+    thread_id: str
+    idempotency_key: str
+
+
+@dataclass
+class ModelCallResult:
+    stop_reason: str                                  # end_turn | tool_use | max_tokens
+    tool_use_event_ids: list[str] = field(default_factory=list)
+    input_tokens: int = 0
+    output_tokens: int = 0
+    model: str = ""
+    span_event_id: str = ""
+
+
+@dataclass
+class RunToolInput:
+    session_id: str
+    thread_id: str
+    tool_use_event_id: str
+
+
+@dataclass
+class ToolOutcome:
+    tool_use_event_id: str
+    is_error: bool
+
+
+@dataclass
+class ReduceInput:
+    session_id: str
+    thread_id: str
+    idempotency_key: str
+
+
+@dataclass
+class ReductionResult:
+    tier: str                                         # cleared | summarised | nothing_to_do
+    folded_events: int = 0
+
+
+@dataclass
+class InputApplied:
+    applied: int
+    interrupted: bool
+
+
+@dataclass
+class CloseTurnInput:
+    session_id: str
+    thread_id: str
+    stop_reason: dict
+    claim_interrupt: bool = False
+
+
+@dataclass
+class FailTurnInput:
+    session_id: str
+    thread_id: str
+    error_type: str
+    message: str
+    retry_status: str = "terminal"
+
+
+@dataclass
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+def _emit(session_id: str, thread_id: str):
+    return lambda t, **p: log.append(session_id, t, thread_id=thread_id, **p)
+
+
+# ---- the eight --------------------------------------------------------------
+
+def open_turn(i: TurnInput) -> SessionSnapshot:
+    """Bracket the turn and hand the workflow what it decides with.
+
+    Load and bracket together: one round trip, and the agent snapshot is read
+    once per turn rather than once per step. Re-running is a no-op because the
+    status is already `running`.
+    """
+    s = sessions.get(i.session_id)
+    if s is None:
+        raise KeyError(i.session_id)
+    agent = s["agent_snapshot"]
+    alive = not s["sandbox_id"] or local.alive(s["sandbox_id"])
+    if alive and s["status"] != "running":
+        emit = _emit(i.session_id, i.thread_id)
+        emit("session.status_running")
+        emit("session.thread_status_running", agent_name=agent["name"],
+             session_thread_id=i.thread_id)
+        sessions.set_status(i.session_id, "running")
+    return SessionSnapshot(agent=agent, context_window=compact.window_for(agent),
+                           sandbox_alive=alive, budget=s.get("budget"))
+
+
+def apply_input(i: TurnInput) -> InputApplied:
+    """Mark queued input processed, stopping at a `user.interrupt`.
+
+    Applying everything up front was a bug: it consumed the interrupt before
+    the loop could observe it, so the follow-up message merged into the period
+    it was meant to end. The interrupt stays queued until the turn closes --
+    its position in the log is the disambiguation.
+    """
+    applied = 0
+    for q in log.pending(i.session_id):
+        if q["type"] == "user.interrupt":
+            return InputApplied(applied, True)
+        log.mark_processed(q["id"], i.session_id, i.thread_id)
+        applied += 1
+    return InputApplied(applied, False)
+
+
+def call_model(i: CallModelInput) -> ModelCallResult:
+    """One model request, and the `agent.tool_use` events it asked for.
+
+    Ordering is a commit protocol. The span START goes first, so a crash leaves
+    a dangling start -- visible evidence that we may have been billed for a
+    request we never recorded. The span END goes LAST, carrying the key, so its
+    presence means everything this request produced is in the log and a retry
+    can return the same answer without calling the model again.
+
+    Raises the four `client` errors. The workflow decides what each one means.
+    """
+    prior = log.model_request_by_key(i.session_id, i.idempotency_key)
+    if prior:
+        p = prior["payload"] or {}
+        u = p.get("model_usage") or {}
+        return ModelCallResult(
+            stop_reason=p.get("stop_reason", "end_turn"),
+            tool_use_event_ids=p.get("tool_use_event_ids") or [],
+            input_tokens=u.get("input_tokens", 0), output_tokens=u.get("output_tokens", 0),
+            model=p.get("model", ""), span_event_id=prior["id"])
+
+    s = sessions.get(i.session_id)
+    agent = s["agent_snapshot"]
+    emit = _emit(i.session_id, i.thread_id)
+    # from the last compaction onward: everything before it is folded into the
+    # summary anyway, so the read is bounded by the context window rather than
+    # by how long the session has been running
+    events = log.read_for_model(i.session_id)
+
+    emit("span.model_request_start", idempotency_key=i.idempotency_key)
+    reply = client.call(_messages(agent, events), registry_for(s).definitions(),
+                        model=agent["model"]["id"])
+
+    if reply.text:
+        emit("agent.message", content=[{"type": "text", "text": reply.text}])
+    ids = [emit("agent.tool_use", name=tc["name"], input=tc["input"],
+                call_id=tc["call_id"], evaluated_permission="allow")["id"]
+           for tc in reply.tool_calls]
+
+    # last, and the only event carrying the key: this is the commit. The ids are
+    # recorded on it rather than derived, so recovering the answer is one row
+    # read instead of a scan bracketed by two spans.
+    span = emit("span.model_request_end", is_error=False,
+                idempotency_key=i.idempotency_key, stop_reason=reply.stop_reason,
+                tool_use_event_ids=ids, model=reply.model, provider=reply.provider,
+                model_usage=dict(reply.usage))
+    return ModelCallResult(stop_reason=reply.stop_reason, tool_use_event_ids=ids,
+                           input_tokens=reply.usage.get("input_tokens", 0),
+                           output_tokens=reply.usage.get("output_tokens", 0),
+                           model=reply.model, span_event_id=span["id"])
+
+
+def run_tool(i: RunToolInput) -> ToolOutcome:
+    """Execute one tool and answer its `agent.tool_use`.
+
+    `maximum_attempts=1` in the retry policy, and idempotent here anyway: if a
+    result is already logged the command already ran, and running it again is
+    the double execution the whole design is arranged to avoid.
+    """
+    done = log.result_for(i.session_id, i.tool_use_event_id)
+    if done:
+        return ToolOutcome(i.tool_use_event_id, bool((done["payload"] or {}).get("is_error")))
+
+    use = log.get(i.tool_use_event_id)
+    if use is None:
+        raise KeyError(i.tool_use_event_id)
+    p = use["payload"] or {}
+    s = sessions.get(i.session_id)
+    res = registry_for(s).run(p["name"], p.get("input") or {})
+    _emit(i.session_id, i.thread_id)(
+        "agent.tool_result", tool_use_id=i.tool_use_event_id, call_id=p.get("call_id"),
+        is_error=res.is_error, content=[{"type": "text", "text": res.text}])
+    return ToolOutcome(i.tool_use_event_id, res.is_error)
+
+
+def reduce_context(i: ReduceInput) -> ReductionResult:
+    """Reclaim context, cheapest first: clear old tool results (free), and only
+    summarise if that was not enough.
+
+    Keyed, because the summarising tier is a model call. Clearing is naturally
+    idempotent -- an already-cleared result is skipped -- but paying twice to
+    summarise the same head is exactly the waste this key exists to prevent.
+    """
+    prior = log.model_request_by_key(i.session_id, i.idempotency_key)
+    if prior:
+        return ReductionResult("summarised", (prior["payload"] or {}).get("folded_events", 0))
+
+    s = sessions.get(i.session_id)
+    events = log.read(i.session_id)
+    emit = _emit(i.session_id, i.thread_id)
+    cleared = compact.clear_results(events=events, emit=emit)
+    if cleared:
+        return ReductionResult("cleared", cleared)
+
+    mark = compact.compact(agent=s["agent_snapshot"], events=events,
+                           emit=_keyed(emit, i.idempotency_key))
+    if mark is None:
+        return ReductionResult("nothing_to_do", 0)
+    return ReductionResult("summarised", (mark["payload"] or {}).get("folded_events", 0))
+
+
+def close_dangling(i: TurnInput) -> int:
+    """Answer every unanswered `agent.tool_use` with a synthetic error result.
+
+    At-most-once, never re-running the tool: the side effects already happened,
+    and the agent is better placed than we are to decide whether to retry --
+    which is what the reference itself does for a denied call. Runs before
+    anything steps again, because a step on an unclosed log builds an invalid
+    request and fails in a way that looks like a model error.
+    """
+    emit = _emit(i.session_id, i.thread_id)
+    n = 0
+    for e in log.unanswered_tool_uses(i.session_id):
+        emit("agent.tool_result", tool_use_id=e["id"],
+             call_id=(e["payload"] or {}).get("call_id"), is_error=True,
+             content=[{"type": "text", "text": "interrupted: worker restarted"}])
+        n += 1
+    return n
+
+
+def close_turn(i: CloseTurnInput) -> Usage:
+    """End the period: thread idle, usage, session idle.
+
+    `claim_interrupt` marks a queued `user.interrupt` processed first. Marking
+    it is what places it in the log in order, and its position is what tells a
+    reader which period it ended.
+    """
+    emit = _emit(i.session_id, i.thread_id)
+    if i.claim_interrupt:
+        q = log.pending(i.session_id)
+        if q and q[0]["type"] == "user.interrupt":
+            log.mark_processed(q[0]["id"], i.session_id, i.thread_id)
+    s = sessions.get(i.session_id)
+    if s and s["status"] == "idle":
+        return Usage(**(s["usage"] or {}))
+    agent = (s or {}).get("agent_snapshot") or {}
+    totals = _totals(i.session_id)
+    emit("session.thread_status_idle", agent_name=agent.get("name"),
+         session_thread_id=i.thread_id, stop_reason=i.stop_reason)
+    emit("session.usage", usage=totals)
+    emit("session.status_idle", stop_reason=i.stop_reason)
+    sessions.set_status(i.session_id, "idle")
+    return Usage(**totals)
+
+
+def fail_turn(i: FailTurnInput) -> None:
+    """End the session on an unrecoverable error. Terminal: nothing resurrects
+    a terminated session, which matches the reference."""
+    s = sessions.get(i.session_id)
+    if s and s["status"] == "terminated":
+        return
+    emit = _emit(i.session_id, i.thread_id)
+    emit("session.error", error={"type": i.error_type, "message": i.message[:500],
+                                 "retry_status": {"type": i.retry_status}})
+    emit("session.thread_status_terminated", session_thread_id=i.thread_id)
+    emit("session.status_terminated")
+    sessions.set_status(i.session_id, "terminated")
+
+
+# ---- helpers ----------------------------------------------------------------
+
+def _keyed(emit, key: str):
+    """Tag the summariser's span with the key, so the paid tier is recoverable
+    the same way a model request is."""
+    def e(t, **p):
+        if t == "span.model_request_end":
+            p["idempotency_key"] = key
+        return emit(t, **p)
+    return e
+
+
+def _messages(agent: dict, events: list[dict]) -> list[dict]:
+    from projections import messages as projection
+    return projection.to_messages(agent, events)
+
+
+def _totals(session_id: str) -> dict:
+    tin = tout = 0
+    for e in log.read(session_id, types=["span.model_request_end"]):
+        u = (e["payload"] or {}).get("model_usage") or {}
+        tin += u.get("input_tokens", 0)
+        tout += u.get("output_tokens", 0)
+    totals = {"input_tokens": tin, "output_tokens": tout}
+    sessions.set_usage(session_id, totals)
+    return totals

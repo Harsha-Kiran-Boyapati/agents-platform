@@ -124,10 +124,20 @@ class InputApplied:
     interrupted: bool           # stopped at a user.interrupt
 
 @dataclass
+class ReduceInput:
+    session_id: str
+    thread_id: str
+    idempotency_key: str        # the summarising tier is a model call, so it
+                                # needs the same protection call_model has
+
+@dataclass
 class CloseTurnInput:
     session_id: str
     thread_id: str
     stop_reason: dict           # {"type": "end_turn"} etc
+    claim_interrupt: bool = False   # mark the queued interrupt processed first:
+                                    # its position is what tells a reader which
+                                    # period it ended
 
 @dataclass
 class FailTurnInput:
@@ -176,7 +186,7 @@ async def run_tool(i: RunToolInput) -> ToolOutcome:
     result if one is already logged."""
 
 @activity.defn
-async def reduce_context(i: TurnInput) -> ReductionResult:
+async def reduce_context(i: ReduceInput) -> ReductionResult:
     """Reclaim context cheapest-first: clear old tool results (free), and
     only summarise if that was not enough. Emits the compaction mark."""
 
@@ -352,11 +362,13 @@ landing the gate before cutting over.
 
 ## Order
 
-1. `docs/TEMPORAL.md` — this file.
-2. `harness/activities.py` — the eight, as plain typed functions over the
-   code that already exists, tested without a server.
-3. `harness/workflows.py` — `SessionTurn`, replayable, tested with the
-   Temporal test environment's time-skipping.
+1. ~~`docs/TEMPORAL.md`~~ — this file.
+2. ~~`harness/activities.py`~~ — the eight, as plain typed functions over
+   the code that already exists, tested without a server.
+3. ~~`harness/workflows.py`~~ — `SessionTurn` and the activity
+   registration. Still to do: a replay test against the Temporal test
+   environment's time-skipping server, and the worker entrypoint (sync
+   activities need a ThreadPoolExecutor on the Worker).
 4. Swap `api/events.py` from `POOL.submit(worker.drive)` to
    `start_workflow` + `signal`.
 5. Delete the lease, the sweeper, and `worker._advance`.

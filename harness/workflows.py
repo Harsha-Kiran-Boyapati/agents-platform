@@ -1,0 +1,217 @@
+"""The turn as a workflow.
+
+Everything here is a decision over facts an activity returned. No I/O, no
+clock, no randomness -- that is the determinism contract, and it is why the
+loop could move here at all: after `step()` became one model request, what was
+left of `drive()` was already pure control flow.
+
+`workflow_id = session_id` is what replaces the lease. Temporal runs at most
+one workflow per id, so there is no claim, no heartbeat, no fencing and no
+sweeper hunting expired leases.
+
+See docs/TEMPORAL.md for the mapping and the timeout table.
+"""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from datetime import timedelta
+
+from temporalio import activity, workflow
+from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError
+
+with workflow.unsafe.imports_passed_through():
+    from harness import activities as act
+    from harness.activities import (CallModelInput, CloseTurnInput, FailTurnInput,
+                                    ReduceInput, RunToolInput, TurnInput)
+
+# Registration lives here so activities.py stays SDK-free and unit-testable
+# with nothing but a database.
+open_turn = activity.defn(name="open_turn")(act.open_turn)
+apply_input = activity.defn(name="apply_input")(act.apply_input)
+call_model = activity.defn(name="call_model")(act.call_model)
+run_tool = activity.defn(name="run_tool")(act.run_tool)
+reduce_context = activity.defn(name="reduce_context")(act.reduce_context)
+close_dangling = activity.defn(name="close_dangling")(act.close_dangling)
+close_turn = activity.defn(name="close_turn")(act.close_turn)
+fail_turn = activity.defn(name="fail_turn")(act.fail_turn)
+
+ACTIVITIES = [open_turn, apply_input, call_model, run_tool, reduce_context,
+              close_dangling, close_turn, fail_turn]
+
+TASK_QUEUE = "sessions"
+
+MAX_STEPS = 8          # a period that wants more than this is looping
+MAX_COMPACTIONS = 2    # compacting twice and still overflowing is not a size problem
+COMPACT_AT = 0.7       # share of the context window that triggers reduction
+
+# A model request is worth retrying; a rejected one never is, and an overflow is
+# the workflow's problem rather than the activity's -- it compacts and re-steps.
+MODEL_RETRY = RetryPolicy(
+    initial_interval=timedelta(seconds=1.5), backoff_coefficient=2.0,
+    maximum_interval=timedelta(seconds=120), maximum_attempts=3,
+    non_retryable_error_types=["ModelRejected", "ProviderError", "ContextOverflow"])
+
+# Tool calls are not idempotent. One attempt, and a failure is answered in the
+# conversation rather than retried behind the agent's back.
+ONCE = RetryPolicy(maximum_attempts=1)
+BOOKKEEPING = RetryPolicy(maximum_attempts=5)
+
+# schedule_to_start catches the failure we found by hand: a session accepted but
+# never started because every worker was busy. schedule_to_close is the turn
+# deadline -- work bounded INCLUDING retries, which we had no way to express.
+SHORT = dict(schedule_to_start_timeout=timedelta(seconds=30),
+             start_to_close_timeout=timedelta(seconds=10),
+             schedule_to_close_timeout=timedelta(minutes=2),
+             retry_policy=BOOKKEEPING)
+REPAIR = dict(schedule_to_start_timeout=timedelta(seconds=30),
+              start_to_close_timeout=timedelta(seconds=30),
+              schedule_to_close_timeout=timedelta(minutes=2),
+              retry_policy=BOOKKEEPING)
+MODEL = dict(schedule_to_start_timeout=timedelta(seconds=30),
+             start_to_close_timeout=timedelta(seconds=120),
+             schedule_to_close_timeout=timedelta(minutes=10),
+             heartbeat_timeout=timedelta(seconds=30),
+             retry_policy=MODEL_RETRY)
+TOOL = dict(schedule_to_start_timeout=timedelta(seconds=30),
+            start_to_close_timeout=timedelta(seconds=60),
+            schedule_to_close_timeout=timedelta(seconds=60),
+            heartbeat_timeout=timedelta(seconds=30),
+            retry_policy=ONCE)
+REDUCE = dict(schedule_to_start_timeout=timedelta(seconds=30),
+              start_to_close_timeout=timedelta(seconds=120),
+              schedule_to_close_timeout=timedelta(minutes=5),
+              retry_policy=RetryPolicy(maximum_attempts=2))
+
+
+def _cause(e: ActivityError) -> str:
+    """The original class name. Temporal wraps an activity's exception in an
+    ApplicationError whose `type` is the class it came from, which is how the
+    four-way taxonomy survives the process boundary."""
+    c = getattr(e, "cause", None)
+    return getattr(c, "type", "") or type(c).__name__
+
+
+def _retry_status(kind: str) -> str:
+    return "terminal" if kind in ("ModelRejected", "ProviderError",
+                                  "ContextOverflow") else "exhausted"
+
+
+def _error_type(kind: str) -> str:
+    # our account failing must never render to a user as their request being
+    # rejected, so the two keep different error types all the way out
+    return "provider_unavailable" if kind == "ProviderError" else "model_request_failed"
+
+
+@dataclass
+class TurnResult:
+    stop_reason: str
+    steps: int
+
+
+@workflow.defn
+class SessionTurn:
+    """One period: running until the model stops asking for tools."""
+
+    def __init__(self) -> None:
+        self._interrupted = False
+        self._input_waiting = False
+
+    @workflow.signal
+    def input_arrived(self, kind: str) -> None:
+        """A doorbell, not a letter.
+
+        The event is already durable in Postgres before this is sent, so the
+        signal carries no payload and losing it loses nothing -- the backstop
+        sweep finds queued input with no running workflow. A signal carrying
+        the message would be a dual write with one ordering that strands it and
+        another that loses it.
+        """
+        self._input_waiting = True
+        if kind == "interrupt":
+            self._interrupted = True
+
+    @workflow.query
+    def state(self) -> dict:
+        return {"interrupted": self._interrupted, "input_waiting": self._input_waiting}
+
+    @workflow.run
+    async def run(self, i: TurnInput) -> str:
+        s = await workflow.execute_activity(open_turn, i, **SHORT)
+        if not s.sandbox_alive:
+            # the conversation survived, the files did not. Saying so beats
+            # silently starting an empty box under a history that assumes
+            # otherwise.
+            await workflow.execute_activity(fail_turn, FailTurnInput(
+                i.session_id, i.thread_id, "sandbox_unavailable",
+                "the sandbox is gone; its files are lost"), **SHORT)
+            return "error"
+
+        # before anything steps: a step on an unclosed log builds an invalid
+        # request and fails in a way that looks like a model error
+        await workflow.execute_activity(close_dangling, i, **REPAIR)
+        applied = await workflow.execute_activity(apply_input, i, **SHORT)
+        self._interrupted = self._interrupted or applied.interrupted
+
+        tokens, compactions, stop = 0, 0, "end_turn"
+        try:
+            for n in range(MAX_STEPS):
+                if self._interrupted:
+                    # the reference has no interrupt-specific stop reason
+                    stop = "end_turn"
+                    break
+                if tokens > s.context_window * COMPACT_AT:
+                    await self._reduce(i, f"pre-{n}")
+                try:
+                    r = await workflow.execute_activity(
+                        call_model,
+                        CallModelInput(i.session_id, i.thread_id, self._key(n)),
+                        **MODEL)
+                except ActivityError as e:
+                    if _cause(e) == "ContextOverflow" and compactions < MAX_COMPACTIONS:
+                        compactions += 1
+                        if (await self._reduce(i, f"of-{n}")).tier != "nothing_to_do":
+                            continue
+                    raise
+                tokens = r.input_tokens
+                if not r.tool_use_event_ids:
+                    stop = r.stop_reason
+                    break
+                # N uses -> N results. Parallel here, paired by id in the log.
+                await asyncio.gather(*[
+                    workflow.execute_activity(
+                        run_tool, RunToolInput(i.session_id, i.thread_id, t), **TOOL)
+                    for t in r.tool_use_event_ids])
+            else:
+                stop = "max_steps_reached"
+        except ActivityError as e:
+            kind = _cause(e)
+            await workflow.execute_activity(fail_turn, FailTurnInput(
+                i.session_id, i.thread_id, _error_type(kind), str(e),
+                _retry_status(kind)), **SHORT)
+            return "error"
+
+        await workflow.execute_activity(close_turn, CloseTurnInput(
+            i.session_id, i.thread_id, {"type": stop},
+            claim_interrupt=self._interrupted), **SHORT)
+        return stop
+
+    async def _reduce(self, i: TurnInput, tag: str):
+        return await workflow.execute_activity(
+            reduce_context,
+            ReduceInput(i.session_id, i.thread_id, f"{self._run()}:reduce:{tag}"),
+            **REDUCE)
+
+    def _key(self, n: int) -> str:
+        """Stable across an activity's retries, distinct across turns.
+
+        The run id is what makes a second turn call the model again rather than
+        replaying the first turn's answer; the step number is what makes a
+        retry within this turn return the answer we already paid for.
+        """
+        return f"{self._run()}:{n}"
+
+    def _run(self) -> str:
+        info = workflow.info()
+        return f"{info.workflow_id}:{info.run_id}"
