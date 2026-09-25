@@ -1,0 +1,16 @@
+# Direct dependencies only. Versions are the ones this was built and tested
+# against, pinned because a silent minor bump in psycopg or temporalio is a
+# debugging session, not a convenience.
+#
+# httpx is pytest-only: starlette's TestClient needs it.
+
+psycopg==3.3.6
+psycopg-binary==3.3.6
+psycopg-pool==3.3.2
+starlette==1.6.0
+sse-starlette==3.3.4
+uvicorn==0.53.0
+temporalio==1.33.0
+
+pytest==9.1.1
+httpx

@@ -1,4 +1,4 @@
-# 06-platform — an agents platform
+# agents-platform
 
 A runtime that runs agents **as data**: an agent is a row, a session is a
 run, and an append-only event log is the only store. Modelled on Claude
@@ -11,8 +11,14 @@ folds it, and three projections read it. Nothing caches a view.
 ## Run it
 
 ```bash
-createdb cs329z 2>/dev/null; python serve.py        # http://127.0.0.1:8080
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
+createdb agents_platform
+PLATFORM_DATABASE_URL=postgresql:///agents_platform .venv/bin/python serve.py
 ```
+
+Then <http://127.0.0.1:8080>. `PLATFORM_DATABASE_URL` defaults to
+`postgresql:///cs329z`, which is where this lived before it was its own
+repo — set it, or `createdb cs329z` and ignore it.
 
 Needs Postgres and an OpenRouter key (`OPENROUTER_API_KEY`, or an `sk-or-`
 value in `ANTHROPIC_AUTH_TOKEN`). Agents run **Muse Spark 1.3 Contributor**;
