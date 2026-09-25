@@ -71,12 +71,36 @@ def append(session_id: str, type: str, *, thread_id: str | None = None, **payloa
         ids.event(), session_id, thread_id, type, json.dumps(payload), session_id)
 
 
-def queue(session_id: str, type: str, **payload) -> dict:
-    """Accept an inbound event. processed_at stays NULL until a worker applies it."""
-    return db.one(
-        """INSERT INTO events (id, session_id, thread_id, type, payload, processed_at)
-           VALUES (%s, %s, NULL, %s, %s, NULL) RETURNING *""",
-        ids.event(), session_id, type, json.dumps(payload))
+def queue(session_id: str, type: str, *, request_key: str | None = None,
+          **payload) -> dict:
+    """Accept an inbound event. processed_at stays NULL until a worker applies it.
+
+    `request_key` makes the send replayable. A retried POST -- which is what a
+    client does on a timeout it cannot distinguish from a failure -- must not
+    queue a second copy of the user's message. On a repeat the already-queued
+    row is returned, so the caller sees the same event id it saw the first time.
+    """
+    if request_key is not None:
+        prior = db.one("""SELECT * FROM events
+                          WHERE session_id = %s AND request_key = %s""",
+                       session_id, request_key)
+        if prior:
+            return prior
+    try:
+        return db.one(
+            """INSERT INTO events (id, session_id, thread_id, type, payload,
+                                   processed_at, request_key)
+               VALUES (%s, %s, NULL, %s, %s, NULL, %s) RETURNING *""",
+            ids.event(), session_id, type, json.dumps(payload), request_key)
+    except psycopg.errors.UniqueViolation:
+        # two concurrent retries of the same send: the loser reads the winner's
+        # row rather than failing. The check above is the fast path; this is the
+        # one that is actually correct under a race.
+        if request_key is None:
+            raise
+        return db.one("""SELECT * FROM events
+                         WHERE session_id = %s AND request_key = %s""",
+                      session_id, request_key)
 
 
 def mark_processed(event_id: str, session_id: str, thread_id: str | None = None) -> dict:

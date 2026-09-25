@@ -12,9 +12,9 @@ from store import sessions
 from . import _page
 from ._json import J, event_json
 
-def queue_one(session_id: str, e: dict) -> dict:
+def queue_one(session_id: str, e: dict, request_key: str | None = None) -> dict:
     payload = {k: v for k, v in e.items() if k != "type"}
-    return log.queue(session_id, e["type"], **payload)
+    return log.queue(session_id, e["type"], request_key=request_key, **payload)
 
 
 KIND = {"user.interrupt": "interrupt", "user.tool_confirmation": "confirmation"}
@@ -50,7 +50,16 @@ async def send(request: Request):
     if s["archived_at"]:
         return J({"error": "cannot send events to archived session"}, status_code=400)
     b = await request.json()
-    out = [queue_one(sid, e) for e in b.get("events", [])]
+    events_in = b.get("events", [])
+    # One key covers the whole request, suffixed per event, because the unit a
+    # client retries is the POST and not an event inside it. Without the suffix a
+    # two-event send would collide with itself on the second row.
+    key = (request.headers.get("idempotency-key") or "").strip() or None
+    if key and len(key) > 255:
+        return J({"error": "idempotency-key must be at most 255 characters"},
+                 status_code=400)
+    out = [queue_one(sid, e, f"{key}:{n}" if key else None)
+           for n, e in enumerate(events_in)]
     await spawn_turn(sid, [e["type"] for e in out])
     return J({"data": [{"id": e["id"], "type": e["type"], "processed_at": None} for e in out]},
              status_code=202)

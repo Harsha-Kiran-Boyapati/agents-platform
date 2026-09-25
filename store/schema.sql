@@ -73,3 +73,10 @@ ALTER TABLE sessions DROP COLUMN IF EXISTS lease_expires;
 -- Sessions predating the budget ceiling. NULL means unbounded, which is what
 -- they were.
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS budget JSONB;
+
+-- Replay protection for POST /v1/sessions/{id}/events. A key is unique within
+-- its session, and NULL means the caller sent none -- NULLs are distinct in a
+-- Postgres unique index, so unkeyed sends are unaffected.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS request_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS events_request_key
+    ON events (session_id, request_key) WHERE request_key IS NOT NULL;

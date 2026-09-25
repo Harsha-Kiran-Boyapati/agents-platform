@@ -13,7 +13,7 @@ them up without network access.
 #3  T2   session budget ceiling, USD       CLOSED         acceptance step 8
 #4  T3   reconcile cost with the provider  task           live-only
 #5  T4   prove the total order             CLOSED         test now passes
-#6  T7   Idempotency-Key on POST           task
+#6  T7   Idempotency-Key on POST           CLOSED
 #7  T9   consolidate the docs              docs           wide refactor
 #8  T11  rename ThreadTurn, or don't       decision
 #9  T5   unfixable overflow fails loudly   CLOSED

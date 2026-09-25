@@ -304,7 +304,7 @@ worklist, not a flag.
 | P2 | GET | `/v1/sessions` | `agent_id` filter, paginated |
 | P2 | POST | `/v1/sessions/{id}/archive` | must be idle |
 | P2 | DELETE | `/v1/sessions/{id}` | must be idle; removes events and the sandbox |
-| P4 | POST | `/v1/sessions/{id}/events` | **array**, applied in order |
+| P4 | POST | `/v1/sessions/{id}/events` | **array**, applied in order; honours `Idempotency-Key` |
 | P0 | GET | `/v1/sessions/{id}/events` | `types[]` filter, paginated |
 | P0 | GET | `/v1/sessions/{id}/events/stream` | `event_deltas[]` opt-in |
 | P3 | GET | `/v1/sessions/{id}/threads` | primary has `parent_thread_id: null` |
