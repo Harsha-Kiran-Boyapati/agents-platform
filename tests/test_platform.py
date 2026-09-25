@@ -1107,3 +1107,48 @@ def test_an_unfixable_overflow_terminates_instead_of_looping(agent, monkeypatch)
     # it names the size, which the provider's own message never does
     assert "bytes across" in err["message"] and "context window" in err["message"]
     assert sessions.get(s["id"])["status"] == "terminated"
+
+
+def test_a_tool_that_never_completed_is_answered_and_the_turn_finishes(agent, monkeypatch):
+    """#10, acceptance step 5. A worker dying mid-tool leaves a side effect that
+    happened and a result that was never logged.
+
+    The old behaviour terminated the session, so recovery needed a new user
+    message before `close_dangling` ran. Now the call is answered as an error
+    inside the same turn and the agent decides -- which is what the reference
+    does for a denied call, and the difference between a turn that finishes and
+    a session that dies.
+    """
+    from harness.tools import Registry
+
+    class Exploding:
+        NAME, DESCRIPTION, SCHEMA = "bash", "d", {"type": "object"}
+
+        def run(self, **kw):
+            raise RuntimeError("worker died mid-command")
+
+    monkeypatch.setattr("harness.activities.registry_for",
+                        lambda s: Registry([Exploding()]))
+    replies = iter([Reply(tool_calls=[{"call_id": "c1", "name": "bash",
+                                       "input": {"command": "echo x"}}]),
+                    Reply(text="the tool failed, stopping",
+                          usage={"input_tokens": 9, "output_tokens": 3})])
+    monkeypatch.setattr("harness.activities.client.call",
+                        lambda m, d, model=None, **k: next(replies))
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+
+    # the turn FINISHES, rather than terminating
+    assert _on_temporal(s["id"], tid) == "end_turn"
+
+    types = [e["type"] for e in log.read(s["id"])]
+    assert "session.error" not in types
+    assert types[-1] == "session.status_idle"
+    assert sessions.get(s["id"])["status"] == "idle"
+    # the call is answered exactly once, as an error, so the array stays valid
+    results = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"]
+    assert len(results) == 1 and results[0]["payload"]["is_error"] is True
+    assert log.unanswered_tool_uses(s["id"]) == []
+    # and the model got to see it and react
+    assert types.count("span.model_request_start") == 2

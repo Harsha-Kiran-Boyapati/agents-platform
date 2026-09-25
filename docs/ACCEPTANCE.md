@@ -17,7 +17,7 @@ two phases that were "next" for three days stayed unbuilt.
 | 2 | the agent completes a task needing **several** tool calls — write fizzbuzz, run it, fix the error | the loop, tool pairing | ✅ |
 | 3 | **interrupt mid-run and redirect**; the new instruction takes effect and the old one stops | steerability | ✅ |
 | 4 | force a **compaction**; the agent still knows the original task | context reduction | ✅ |
-| 5 | **kill the worker mid-tool-call**; the session completes and the command ran **once** | durability | ⚠️ partly |
+| 5 | **kill the worker mid-tool-call**; the session completes and the command ran **once** | durability | ✅ |
 | 6 | the **UI transcript** reads correctly, in order, interruption visible | the read path | ✅ |
 | 7 | **cost** is non-zero and every charge carries a provider `generation_id` | billing is honest | ⚠️ partly |
 | 8 | a **budget ceiling** stops a runaway before it spends past it | the ceiling | ✅ |

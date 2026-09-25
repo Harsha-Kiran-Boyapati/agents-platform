@@ -215,10 +215,21 @@ class ThreadTurn:
                     stop = r.stop_reason
                     break
                 # N uses -> N results. Parallel here, paired by id in the log.
-                await asyncio.gather(*[
+                # return_exceptions, so one tool failing does not abandon the
+                # others mid-flight -- they have side effects and are owed an
+                # answer in the log whatever happens to their neighbour.
+                outcomes = await asyncio.gather(*[
                     workflow.execute_activity(
                         run_tool, RunToolInput(i.session_id, i.thread_id, t), **TOOL)
-                    for t in r.tool_use_event_ids])
+                    for t in r.tool_use_event_ids], return_exceptions=True)
+                if any(isinstance(o, BaseException) for o in outcomes):
+                    # A tool that did not complete still owes the conversation an
+                    # answer, or the message array is invalid and every later
+                    # request fails. Answer it as an error and let the agent
+                    # decide -- which is what the reference does for a denied
+                    # call, and what makes a worker dying mid-tool a turn that
+                    # finishes rather than a session that terminates.
+                    await workflow.execute_activity(close_dangling, i, **REPAIR)
             else:
                 stop = "max_steps_reached"
         except ActivityError as e:

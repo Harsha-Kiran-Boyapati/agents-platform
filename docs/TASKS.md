@@ -17,7 +17,7 @@ them up without network access.
 #7  T9   consolidate the docs              docs           wide refactor
 #8  T11  rename ThreadTurn, or don't       decision
 #9  T5   unfixable overflow fails loudly   CLOSED
-#10 T6   kill the worker, finish anyway    task
+#10 T6   kill the worker, finish anyway    CLOSED         acceptance step 5
 #11 T8   the gate                          task           unblocked
 ```
 
