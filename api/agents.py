@@ -6,6 +6,28 @@ from . import _page
 from ._json import J
 
 
+POLICIES = ("auto", "always_ask", "always_deny")
+
+
+def _bad_permissions(permissions) -> str | None:
+    """Validated at the edge, and strictly.
+
+    An unrecognised policy falls back to `auto` inside the gate so a bad row
+    cannot wedge a session -- but accepting one here would let a caller *think*
+    they had gated a tool while it ran freely, which is the worst possible
+    failure for this feature.
+    """
+    if permissions is None:
+        return None
+    if not isinstance(permissions, dict):
+        return "permissions must be an object of tool name to policy"
+    for tool, policy in permissions.items():
+        if policy not in POLICIES:
+            return f'permissions[{tool!r}]: unknown policy {policy!r}; ' \
+                   f'expected one of {", ".join(POLICIES)}'
+    return None
+
+
 def _bad_metadata(md) -> bool:
     return any(not isinstance(v, str) for v in (md or {}).values())
 
@@ -17,8 +39,12 @@ async def create(request: Request):
     md = b.get("metadata") or {}
     if _bad_metadata(md):
         return J({"error": "metadata values must be strings"}, status_code=400)
+    bad = _bad_permissions(b.get("permissions"))
+    if bad:
+        return J({"error": bad}, status_code=400)
     a = agents.create(name=b["name"], model=b.get("model"), system=b.get("system"),
-                      description=b.get("description"), tools=b.get("tools"), metadata=md)
+                      description=b.get("description"), tools=b.get("tools"), metadata=md,
+                      permissions=b.get("permissions"))
     return J(a, status_code=201)
 
 
@@ -56,8 +82,11 @@ async def update(request: Request):
         return J({"error": "metadata values must be strings"}, status_code=400)
     if "version" in b and not isinstance(b["version"], int):
         return J({"error": "version must be an integer"}, status_code=400)
-    fields = {k: b[k] for k in ("model", "system", "description", "tools", "metadata")
-              if k in b}
+    bad = _bad_permissions(b.get("permissions"))
+    if bad:
+        return J({"error": bad}, status_code=400)
+    fields = {k: b[k] for k in ("model", "system", "description", "tools", "metadata",
+                                "permissions") if k in b}
     try:
         a = agents.update(request.path_params["id"], version=b.get("version"),
                           name=b.get("name"), **fields)

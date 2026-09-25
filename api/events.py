@@ -42,6 +42,24 @@ async def spawn_turn(session_id: str, kinds: list[str] | None = None) -> bool:
     return True
 
 
+def _bad_event(e: dict) -> str | None:
+    """Validate a confirmation at the edge.
+
+    `deny_message` only with `deny`, as the reference requires -- an approval
+    carrying a refusal message is a caller bug, and accepting it would put a
+    contradiction in an append-only log where it cannot be corrected.
+    """
+    if e.get("type") != "user.tool_confirmation":
+        return None
+    if not e.get("tool_use_id"):
+        return "user.tool_confirmation needs a tool_use_id"
+    if e.get("result") not in ("approve", "deny"):
+        return 'user.tool_confirmation result must be "approve" or "deny"'
+    if e.get("deny_message") and e["result"] != "deny":
+        return "deny_message is only allowed when result is deny"
+    return None
+
+
 async def send(request: Request):
     sid = request.path_params["id"]
     s = sessions.get(sid)
@@ -51,6 +69,10 @@ async def send(request: Request):
         return J({"error": "cannot send events to archived session"}, status_code=400)
     b = await request.json()
     events_in = b.get("events", [])
+    for e in events_in:
+        bad = _bad_event(e)
+        if bad:
+            return J({"error": bad}, status_code=400)
     # One key covers the whole request, suffixed per event, because the unit a
     # client retries is the POST and not an event inside it. Without the suffix a
     # two-event send would collide with itself on the second row.

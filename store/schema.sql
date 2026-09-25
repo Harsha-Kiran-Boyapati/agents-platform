@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS agent_versions (
     description TEXT,
     tools       JSONB       NOT NULL DEFAULT '[]',
     metadata    JSONB       NOT NULL DEFAULT '{}',
+    permissions JSONB       NOT NULL DEFAULT '{}',  -- {tool|"*": auto|always_ask|always_deny}
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (agent_id, version)
 );
@@ -80,3 +81,6 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS budget JSONB;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS request_key TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS events_request_key
     ON events (session_id, request_key) WHERE request_key IS NOT NULL;
+
+-- The gate. Versions predating it permit everything, which is what they did.
+ALTER TABLE agent_versions ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '{}';

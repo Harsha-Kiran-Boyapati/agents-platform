@@ -27,7 +27,7 @@ from store import events as log
 from store import sessions
 from tools import registry_for
 
-from . import client, compact
+from . import client, compact, gate
 from . import tools as tools_mod
 
 
@@ -94,6 +94,12 @@ class ReductionResult:
 class InputApplied:
     applied: int
     interrupted: bool
+
+
+@dataclass
+class GateStatus:
+    awaiting: list[str]      # gated, unanswered -- the turn pauses on these
+    answered: list[str]      # gated, answered, not yet run -- resuming runs these
 
 
 @dataclass
@@ -272,9 +278,15 @@ def call_model(i: CallModelInput) -> ModelCallResult:
 
     if reply.text:
         emit("agent.message", content=[{"type": "text", "text": reply.text}])
-    ids = [emit("agent.tool_use", name=tc["name"], input=tc["input"],
-                call_id=tc["call_id"], evaluated_permission="allow")["id"]
-           for tc in reply.tool_calls]
+    ids = []
+    for tc in reply.tool_calls:
+        permission, evaluation = gate.evaluate(agent.get("permissions"), tc["name"])
+        # both shapes, as the reference sends them: the bare string for a reader
+        # that only wants the decision, and the object for one that wants to know
+        # which policy made it
+        ids.append(emit("agent.tool_use", name=tc["name"], input=tc["input"],
+                        call_id=tc["call_id"], evaluated_permission=permission,
+                        evaluation=evaluation)["id"])
 
     # last, and the only event carrying the key: this is the commit. The ids are
     # recorded on it rather than derived, so recovering the answer is one row
@@ -291,6 +303,31 @@ def call_model(i: CallModelInput) -> ModelCallResult:
                            input_tokens=reply.usage.get("input_tokens", 0),
                            output_tokens=reply.usage.get("output_tokens", 0),
                            model=reply.model, span_event_id=span["id"])
+
+
+def _refuse(i: "RunToolInput", use_payload: dict, why: str) -> "ToolOutcome":
+    """Answer a call that must not run.
+
+    An answer, not a silence: every `agent.tool_use` owes the conversation a
+    result or the message array is invalid, and the agent needs to read the
+    refusal to choose something else.
+    """
+    _emit(i.session_id, i.thread_id)(
+        "agent.tool_result", tool_use_id=i.tool_use_event_id,
+        call_id=use_payload.get("call_id"), is_error=True,
+        content=[{"type": "text", "text": why}])
+    return ToolOutcome(i.tool_use_event_id, True)
+
+
+def gate_status(i: TurnInput) -> GateStatus:
+    """Which gated calls are still waiting, read from the log.
+
+    Derived, never stored: a worklist column would be a second source of truth
+    for something the events already answer, and it would fall out of step the
+    first time a confirmation arrived while a turn was closing.
+    """
+    events = log.read(i.session_id)
+    return GateStatus(awaiting=gate.awaiting(events), answered=gate.answered(events))
 
 
 def _request_bytes(messages: list[dict]) -> int:
@@ -315,6 +352,19 @@ def run_tool(i: RunToolInput) -> ToolOutcome:
         raise KeyError(i.tool_use_event_id)
     p = use["payload"] or {}
     s = sessions.get(i.session_id)
+
+    # The gate is enforced here, not only decided upstream. A call the policy
+    # denied, or one still waiting on a human, must not run because a scheduling
+    # bug routed it here -- the side effect is the thing being prevented.
+    permission = p.get("evaluated_permission", gate.ALLOW_P)
+    if permission == gate.DENY_P:
+        return _refuse(i, p, "denied by policy")
+    if permission == gate.ASK_P:
+        answer = gate.confirmations(log.read(i.session_id)).get(i.tool_use_event_id)
+        if answer is None:
+            raise client.NotConfirmed(f"{i.tool_use_event_id} is still awaiting confirmation")
+        if answer.get("result") != "approve":
+            return _refuse(i, p, answer.get("deny_message") or "denied by the user")
     res = registry_for(s).run(p["name"], p.get("input") or {})
     # one chokepoint, so every tool is bounded rather than each tool bounding
     # itself -- and it happens before the append, which is the whole point
@@ -360,10 +410,20 @@ def close_dangling(i: TurnInput) -> int:
     which is what the reference itself does for a denied call. Runs before
     anything steps again, because a step on an unclosed log builds an invalid
     request and fails in a way that looks like a model error.
+
+    A call held at the gate is skipped. It has no result because nobody has
+    answered it yet, which is a *pause*, not a dangling call -- and closing it
+    here would answer the human's question on their behalf, with "interrupted",
+    before their confirmation had even been applied. That is exactly what
+    happened the first time this ran ahead of `apply_input`.
     """
     emit = _emit(i.session_id, i.thread_id)
+    events = log.read(i.session_id)
+    held = set(gate.awaiting(events)) | set(gate.answered(events))
     n = 0
     for e in log.unanswered_tool_uses(i.session_id):
+        if e["id"] in held:
+            continue
         emit("agent.tool_result", tool_use_id=e["id"],
              call_id=(e["payload"] or {}).get("call_id"), is_error=True,
              content=[{"type": "text", "text": "interrupted: worker restarted"}])

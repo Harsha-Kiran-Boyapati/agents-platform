@@ -70,6 +70,11 @@ class BudgetReached(HarnessError):
     session goes idle, resumable if the ceiling is raised."""
 
 
+class NotConfirmed(HarnessError):
+    """A gated call was dispatched before a human answered it. A scheduling bug,
+    not a user-facing condition -- the workflow is supposed to pause instead."""
+
+
 class ProviderError(HarnessError):
     """Our account or configuration is broken: bad key, no credits, unknown
     model, no provider meeting our routing constraints. Terminal, and

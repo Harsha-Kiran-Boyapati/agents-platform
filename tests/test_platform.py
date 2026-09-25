@@ -1152,3 +1152,204 @@ def test_a_tool_that_never_completed_is_answered_and_the_turn_finishes(agent, mo
     assert log.unanswered_tool_uses(s["id"]) == []
     # and the model got to see it and react
     assert types.count("span.model_request_start") == 2
+
+
+# ---- P4: the gate
+def _gated(agent_id, policy="always_ask"):
+    return sessions.create(agent_id=agent_id,
+                           overrides={"permissions": {"bash": policy}})
+
+
+def test_a_gated_call_pauses_the_turn_and_names_what_to_answer(agent, monkeypatch):
+    """#11. The turn stops with the event ids a client must answer -- not a bare
+    flag, because `requires_action` with nothing in it tells a reader that
+    something is blocked and not what."""
+    monkeypatch.setattr("harness.activities.client.call",
+                        lambda m, d, model=None, **k: Reply(
+                            tool_calls=[{"call_id": "c1", "name": "bash",
+                                         "input": {"command": "git push"}}]))
+    s = _gated(agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "push it"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+
+    assert _on_temporal(s["id"], tid) == "requires_action"
+
+    use = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_use"][0]
+    assert use["payload"]["evaluated_permission"] == "ask"
+    # both shapes, and the evaluation names the policy that decided
+    assert use["payload"]["evaluation"] == {"type": "always_ask",
+                                            "evaluated_permission": {"type": "ask"}}
+    idle = [e for e in log.read(s["id"]) if e["type"] == "session.status_idle"][-1]
+    assert idle["payload"]["stop_reason"] == {"type": "requires_action",
+                                              "event_ids": [use["id"]]}
+    # nothing ran: the side effect is the thing being prevented
+    assert [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"] == []
+    assert sessions.get(s["id"])["status"] == "idle"
+
+
+def test_approving_resumes_the_turn_and_runs_the_tool(agent, monkeypatch):
+    replies = iter([Reply(tool_calls=[{"call_id": "c1", "name": "bash",
+                                       "input": {"command": "echo approved"}}]),
+                    Reply(text="done", usage={"input_tokens": 9, "output_tokens": 2})])
+    monkeypatch.setattr("harness.activities.client.call",
+                        lambda m, d, model=None, **k: next(replies))
+    s = _gated(agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+    assert _on_temporal(s["id"], tid) == "requires_action"
+    use = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_use"][0]
+
+    log.queue(s["id"], "user.tool_confirmation", tool_use_id=use["id"], result="approve")
+    assert _on_temporal(s["id"], tid) == "end_turn"
+
+    out = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"]
+    assert len(out) == 1 and out[0]["payload"]["is_error"] is False
+    assert "approved" in out[0]["payload"]["content"][0]["text"]
+
+
+def test_denying_answers_the_call_with_the_users_message(agent, monkeypatch):
+    """A denial is an answer, not a silence: the call still owes the conversation
+    a result, and the agent needs to read the reason to choose something else."""
+    replies = iter([Reply(tool_calls=[{"call_id": "c1", "name": "bash",
+                                       "input": {"command": "git push"}}]),
+                    Reply(text="opening a PR instead",
+                          usage={"input_tokens": 9, "output_tokens": 4})])
+    monkeypatch.setattr("harness.activities.client.call",
+                        lambda m, d, model=None, **k: next(replies))
+    s = _gated(agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+    _on_temporal(s["id"], tid)
+    use = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_use"][0]
+
+    log.queue(s["id"], "user.tool_confirmation", tool_use_id=use["id"], result="deny",
+              deny_message="Don't push; open a PR instead.")
+    assert _on_temporal(s["id"], tid) == "end_turn"
+
+    out = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"][0]
+    assert out["payload"]["is_error"] is True
+    assert "open a PR instead" in out["payload"]["content"][0]["text"]
+
+
+def test_answering_one_of_two_re_emits_idle_with_the_remainder(agent, monkeypatch):
+    """The gate is a worklist, and this is the assertion that proves it. Answering
+    fewer than all of `event_ids` must pause again on what is left rather than
+    treating the list as a flag that has now been cleared."""
+    monkeypatch.setattr("harness.activities.client.call",
+                        lambda m, d, model=None, **k: Reply(tool_calls=[
+                            {"call_id": "c1", "name": "bash", "input": {"command": "echo one"}},
+                            {"call_id": "c2", "name": "bash", "input": {"command": "echo two"}}]))
+    s = _gated(agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+    assert _on_temporal(s["id"], tid) == "requires_action"
+    uses = [e["id"] for e in log.read(s["id"]) if e["type"] == "agent.tool_use"]
+    assert len(uses) == 2
+
+    log.queue(s["id"], "user.tool_confirmation", tool_use_id=uses[0], result="approve")
+    assert _on_temporal(s["id"], tid) == "requires_action"
+
+    idle = [e for e in log.read(s["id"]) if e["type"] == "session.status_idle"][-1]
+    assert idle["payload"]["stop_reason"]["event_ids"] == [uses[1]]
+    # the approved one ran while the other still waits
+    done = {(e["payload"] or {}).get("tool_use_id")
+            for e in log.read(s["id"]) if e["type"] == "agent.tool_result"}
+    assert done == {uses[0]}
+
+
+def test_always_deny_never_pauses_and_never_runs(agent, monkeypatch):
+    """A policy denial needs no human, so it must not pause -- but it still owes
+    the call an answer."""
+    replies = iter([Reply(tool_calls=[{"call_id": "c1", "name": "bash",
+                                       "input": {"command": "rm -rf /"}}]),
+                    Reply(text="I will not", usage={"input_tokens": 9, "output_tokens": 3})])
+    monkeypatch.setattr("harness.activities.client.call",
+                        lambda m, d, model=None, **k: next(replies))
+    s = _gated(agent["id"], "always_deny")
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+
+    assert _on_temporal(s["id"], tid) == "end_turn"
+
+    out = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"][0]
+    assert out["payload"]["is_error"] is True
+    assert "denied by policy" in out["payload"]["content"][0]["text"]
+
+
+def test_an_ungated_agent_is_unchanged(agent, monkeypatch):
+    """The default is `auto`: a policy nobody set must not silently block work."""
+    replies = iter([Reply(tool_calls=[{"call_id": "c1", "name": "bash",
+                                       "input": {"command": "echo fine"}}]),
+                    Reply(text="done", usage={"input_tokens": 9, "output_tokens": 2})])
+    monkeypatch.setattr("harness.activities.client.call",
+                        lambda m, d, model=None, **k: next(replies))
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+    assert _on_temporal(s["id"], tid) == "end_turn"
+    use = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_use"][0]
+    assert use["payload"]["evaluated_permission"] == "allow"
+
+
+def test_a_deny_message_on_an_approval_is_a_400(client, agent):
+    s = _gated(agent["id"])
+    r = client.post(f"/v1/sessions/{s['id']}/events", json={"events": [
+        {"type": "user.tool_confirmation", "tool_use_id": "sevt_x",
+         "result": "approve", "deny_message": "no"}]})
+    assert r.status_code == 400
+
+
+def test_a_confirmation_needs_a_tool_use_id_and_a_result(client, agent):
+    s = _gated(agent["id"])
+    for bad in ({"type": "user.tool_confirmation", "result": "approve"},
+                {"type": "user.tool_confirmation", "tool_use_id": "x"},
+                {"type": "user.tool_confirmation", "tool_use_id": "x", "result": "maybe"}):
+        assert client.post(f"/v1/sessions/{s['id']}/events",
+                           json={"events": [bad]}).status_code == 400
+
+
+def test_a_policy_is_settable_over_http_and_validated(client):
+    r = client.post("/v1/agents", json={"name": "gated",
+                                        "permissions": {"bash": "always_ask"}})
+    assert r.status_code == 201 and r.json()["permissions"] == {"bash": "always_ask"}
+    aid = r.json()["id"]
+    try:
+        # an unknown policy is refused rather than silently treated as auto: a
+        # caller who thinks they gated a tool must not be wrong about it
+        bad = client.post("/v1/agents", json={"name": "x",
+                                             "permissions": {"bash": "sometimes"}})
+        assert bad.status_code == 400 and "unknown policy" in bad.json()["error"]
+        assert client.post("/v1/agents", json={"name": "x",
+                                              "permissions": "no"}).status_code == 400
+        # and it is a config change, so it mints a version
+        up = client.post(f"/v1/agents/{aid}", json={"permissions": {"bash": "auto"}})
+        assert up.status_code == 200 and up.json()["version"] == 2
+    finally:
+        agents.purge(aid)
+
+
+def test_the_full_gate_flow_over_http(client, agent, monkeypatch):
+    """The reference's own sequence, end to end on the API: a gated call pauses
+    with ids, a POST answers one by id, and the turn resumes."""
+    replies = iter([Reply(tool_calls=[{"call_id": "c1", "name": "bash",
+                                       "input": {"command": "echo gated"}}]),
+                    Reply(text="done", usage={"input_tokens": 9, "output_tokens": 2})])
+    monkeypatch.setattr("harness.activities.client.call",
+                        lambda m, d, model=None, **k: next(replies))
+    s = _gated(agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+    _on_temporal(s["id"], tid)
+
+    listed = client.get(f"/v1/sessions/{s['id']}/events").json()["data"]
+    idle = [e for e in listed if e["type"] == "session.status_idle"][-1]
+    ids = idle["stop_reason"]["event_ids"]
+    assert len(ids) == 1
+
+    r = client.post(f"/v1/sessions/{s['id']}/events", json={"events": [
+        {"type": "user.tool_confirmation", "tool_use_id": ids[0], "result": "approve"}]})
+    assert r.status_code == 202
+
+    assert _on_temporal(s["id"], tid) == "end_turn"
+    out = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"][0]
+    assert "gated" in out["payload"]["content"][0]["text"]

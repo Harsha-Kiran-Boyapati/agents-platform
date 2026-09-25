@@ -18,7 +18,7 @@ them up without network access.
 #8  T11  rename ThreadTurn, or don't       decision
 #9  T5   unfixable overflow fails loudly   CLOSED
 #10 T6   kill the worker, finish anyway    CLOSED         acceptance step 5
-#11 T8   the gate                          task           unblocked
+#11 T8   the gate                          CLOSED         ADR-0009
 ```
 
 `#1 → #11` was the edge that mattered, and #1 is now fixed, so the gate is

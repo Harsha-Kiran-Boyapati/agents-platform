@@ -17,15 +17,16 @@ def _norm_model(model) -> dict:
 
 def create(*, name: str, model=None, system: str | None = None,
            description: str | None = None, tools: list | None = None,
-           metadata: dict | None = None) -> dict:
+           metadata: dict | None = None, permissions: dict | None = None) -> dict:
     aid = ids.agent()
     db.one("""INSERT INTO agents (id, name, current_version) VALUES (%s, %s, 1) RETURNING id""",
            aid, name)
     db.one("""INSERT INTO agent_versions (agent_id, version, model, system, description,
-                                          tools, metadata)
-              VALUES (%s, 1, %s, %s, %s, %s, %s) RETURNING agent_id""",
+                                          tools, metadata, permissions)
+              VALUES (%s, 1, %s, %s, %s, %s, %s, %s) RETURNING agent_id""",
            aid, json.dumps(_norm_model(model or DEFAULT_MODEL)), system, description,
-           json.dumps(tools or []), json.dumps(metadata or {}))
+           json.dumps(tools or []), json.dumps(metadata or {}),
+           json.dumps(permissions or {}))
     return get(aid)
 
 
@@ -36,16 +37,17 @@ def get(agent_id: str, version: int | None = None) -> dict | None:
     v = db.one("SELECT * FROM agent_versions WHERE agent_id = %s AND version = %s",
                agent_id, version or a["current_version"])
     return {**a, **{k: v[k] for k in ("version", "model", "system", "description",
-                                      "tools", "metadata")}}
+                                      "tools", "metadata", "permissions")}}
 
 
 def resolve(agent_id: str, version: int | None = None, overrides: dict | None = None) -> dict:
     """The snapshot a session runs: the version, with overrides replacing fields."""
     base = get(agent_id, version)
-    snap = {k: base[k] for k in ("name", "version", "model", "system", "tools")}
+    snap = {k: base[k] for k in ("name", "version", "model", "system", "tools",
+                                 "permissions")}
     snap["id"] = base["id"]
     for k, val in (overrides or {}).items():
-        if k in ("model", "system", "tools"):
+        if k in ("model", "system", "tools", "permissions"):
             snap[k] = _norm_model(val) if k == "model" and val else val
     return snap
 
@@ -63,7 +65,7 @@ class StaleVersion(Exception):
 # The fields a version row carries. Not the whole row: `created_at` and
 # `agent_id` are bookkeeping, and comparing them would make every update a
 # change.
-FIELDS = ("model", "system", "description", "tools", "metadata")
+FIELDS = ("model", "system", "description", "tools", "metadata", "permissions")
 
 
 def update(agent_id: str, *, version: int | None = None, name: str | None = None,
@@ -98,11 +100,12 @@ def update(agent_id: str, *, version: int | None = None, name: str | None = None
 
     nxt = a["current_version"] + 1
     db.one("""INSERT INTO agent_versions (agent_id, version, model, system, description,
-                                          tools, metadata)
-              VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING agent_id""",
+                                          tools, metadata, permissions)
+              VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING agent_id""",
            agent_id, nxt, json.dumps(proposed["model"]), proposed["system"],
            proposed["description"], json.dumps(proposed["tools"] or []),
-           json.dumps(proposed["metadata"] or {}))
+           json.dumps(proposed["metadata"] or {}),
+           json.dumps(proposed["permissions"] or {}))
     db.one("""UPDATE agents SET current_version = %s, updated_at = now()
               WHERE id = %s RETURNING id""", nxt, agent_id)
     return get(agent_id)
@@ -114,7 +117,7 @@ def versions(agent_id: str, *, limit: int = 20, after: str | None = None,
     list, so one cursor implementation covers all of them."""
     keyset, args = cursor.where(order, after, tie="version")
     rows = db.q(f"""SELECT agent_id, version, model, system, description, tools,
-                           metadata, created_at
+                           metadata, permissions, created_at
                     FROM agent_versions WHERE agent_id = %s {keyset}
                     {cursor.order_by(order, tie="version")} LIMIT %s""",
                 agent_id, *args, limit + 1)

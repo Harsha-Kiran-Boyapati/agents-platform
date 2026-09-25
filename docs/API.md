@@ -486,7 +486,7 @@ and not per turn. In a multiagent session it appears after a child
 thread goes idle with no session-level idle nearby (`FINDINGS.md` §6).
 It carries cumulative totals plus an echo of the budget.
 
-### 5. A gated turn — P5
+### 5. A gated turn — built, see `docs/adr/0009`
 
 ```
 event: agent.tool_use

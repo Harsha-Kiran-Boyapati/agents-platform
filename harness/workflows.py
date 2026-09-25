@@ -41,13 +41,14 @@ open_turn = activity.defn(name="open_turn")(act.open_turn)
 apply_input = activity.defn(name="apply_input")(act.apply_input)
 call_model = activity.defn(name="call_model")(act.call_model)
 run_tool = activity.defn(name="run_tool")(act.run_tool)
+gate_status = activity.defn(name="gate_status")(act.gate_status)
 reduce_context = activity.defn(name="reduce_context")(act.reduce_context)
 close_dangling = activity.defn(name="close_dangling")(act.close_dangling)
 close_turn = activity.defn(name="close_turn")(act.close_turn)
 fail_turn = activity.defn(name="fail_turn")(act.fail_turn)
 
 ACTIVITIES = [open_turn, apply_input, call_model, run_tool, reduce_context,
-              close_dangling, close_turn, fail_turn]
+              close_dangling, close_turn, fail_turn, gate_status]
 
 TASK_QUEUE = "sessions"
 
@@ -180,11 +181,28 @@ class ThreadTurn:
         self._interrupted = self._interrupted or applied.interrupted
 
         tokens, compactions, stop = 0, 0, "end_turn"
+        requires: list[str] = []
         try:
+
             for n in range(RUNAWAY_STEPS):
                 if self._interrupted:
                     # the reference has no interrupt-specific stop reason
                     stop = "end_turn"
+                    break
+
+                # The gate, checked before every model request rather than only
+                # after one. A turn that opens with gated calls in the log is a
+                # resumed pause, not new work, and this is the same code path for
+                # both -- which is what stops resumption being a special case
+                # that only works the first time.
+                g = await workflow.execute_activity(gate_status, i, **SHORT)
+                if g.answered:
+                    # run_tool enforces the decision: approved runs, denied is
+                    # answered with the user's own message
+                    await self._dispatch(i, g.answered)
+                    continue
+                if g.awaiting:
+                    requires, stop = g.awaiting, "requires_action"
                     break
                 if tokens > s.context_window * COMPACT_AT:
                     await self._reduce(i, f"pre-{n}")
@@ -214,14 +232,17 @@ class ThreadTurn:
                 if not r.tool_use_event_ids:
                     stop = r.stop_reason
                     break
-                # N uses -> N results. Parallel here, paired by id in the log.
-                # return_exceptions, so one tool failing does not abandon the
-                # others mid-flight -- they have side effects and are owed an
-                # answer in the log whatever happens to their neighbour.
-                outcomes = await asyncio.gather(*[
-                    workflow.execute_activity(
-                        run_tool, RunToolInput(i.session_id, i.thread_id, t), **TOOL)
-                    for t in r.tool_use_event_ids], return_exceptions=True)
+                # The gate again, now over the calls this request just asked
+                # for. Ungated ones run; gated ones wait. Running the allowed
+                # half of a mixed batch is deliberate -- they were allowed, and
+                # holding them hostage to a sibling adds nothing.
+                g = await workflow.execute_activity(gate_status, i, **SHORT)
+                held = set(g.awaiting)
+                outcomes = await self._dispatch(
+                    i, [t for t in r.tool_use_event_ids if t not in held])
+                if held:
+                    requires, stop = g.awaiting, "requires_action"
+                    break
                 if any(isinstance(o, BaseException) for o in outcomes):
                     # A tool that did not complete still owes the conversation an
                     # answer, or the message array is invalid and every later
@@ -239,10 +260,30 @@ class ThreadTurn:
                 _retry_status(kind)), **SHORT)
             return "error"
 
+        reason = {"type": stop}
+        if stop == "requires_action":
+            # the ids are where a client finds what to answer, so they are the
+            # payload rather than a detail -- a bare `requires_action` would tell
+            # a reader that something is blocked and not what
+            reason["event_ids"] = requires
         await workflow.execute_activity(close_turn, CloseTurnInput(
-            i.session_id, i.thread_id, {"type": stop},
+            i.session_id, i.thread_id, reason,
             claim_interrupt=self._interrupted), **SHORT)
         return stop
+
+    async def _dispatch(self, i: TurnInput, tool_use_ids: list[str]):
+        """Run tools in parallel, paired by id in the log.
+
+        `return_exceptions`, so one tool failing does not abandon the others
+        mid-flight: they have side effects and are owed an answer whatever
+        happened beside them.
+        """
+        if not tool_use_ids:
+            return []
+        return await asyncio.gather(*[
+            workflow.execute_activity(
+                run_tool, RunToolInput(i.session_id, i.thread_id, t), **TOOL)
+            for t in tool_use_ids], return_exceptions=True)
 
     async def _reduce(self, i: TurnInput, tag: str):
         return await workflow.execute_activity(
