@@ -754,6 +754,7 @@ def test_run_tool_never_runs_the_command_twice(agent):
     read = act.run_tool(act.RunToolInput(s["id"], i.thread_id, log.append(
         s["id"], "agent.tool_use", name="bash",
         input={"command": "cat counted.txt"}, call_id="c2")["id"], inst))
+    act.close_sandbox(act.CloseSandboxInput(s["id"], inst))
     text = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"][-1]
     assert text["payload"]["content"][0]["text"].count("hello") == 1
     assert read.is_error is False
@@ -1386,3 +1387,27 @@ def test_a_session_never_carries_a_sandbox_id_on_the_wire(client, agent):
     # and its name is as much our business as a machine's was
     assert "fs_snapshot" not in client.get(f"/v1/sessions/{sid}").json()
     assert "fs_snapshot" in sessions.get(sid)      # the column is there
+
+
+def test_deleting_a_session_discards_its_filesystem(client, agent):
+    """A deleted session takes its files with it. Nothing else may: archiving is
+    reversible, so it deliberately keeps them."""
+    from sandbox import local
+    from harness import activities as act
+    s = sessions.create(agent_id=agent["id"])
+    i = _turn(s)
+    inst = act.start_sandbox(i)
+    log.append(s["id"], "agent.tool_use", thread_id=i.thread_id, name="bash",
+               input={"command": "echo kept > f.txt"}, call_id="c1")
+    act.run_tool(act.RunToolInput(s["id"], i.thread_id,
+                                  log.read(s["id"])[-1]["id"], inst))
+    act.close_sandbox(act.CloseSandboxInput(s["id"], inst))
+    handle = sessions.get(s["id"])["fs_snapshot"]
+    assert handle and (local.STATE / handle).exists()
+
+    # archiving keeps it
+    client.post(f"/v1/sessions/{s['id']}/archive")
+    assert (local.STATE / handle).exists(), "archive is reversible; the files stay"
+
+    assert client.delete(f"/v1/sessions/{s['id']}").status_code == 200
+    assert not (local.STATE / handle).exists()

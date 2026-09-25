@@ -82,7 +82,7 @@ def test_starting_from_nothing_is_an_empty_box_not_an_error():
 
 def test_a_closed_instance_is_gone():
     i = local.start(None)
-    local.close(i)
+    local.discard(local.close(i))       # close hands back a handle; it owns it now
     out, err = local.execute(i, "echo anything")
     assert err and "not running" in out
 

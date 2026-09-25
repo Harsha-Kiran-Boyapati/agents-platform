@@ -23,6 +23,11 @@ import subprocess
 import tempfile
 import uuid
 
+# NOT durable storage. /tmp is cleaned by the OS, so a `local` session's files
+# do not survive a reboot while its event log does -- the log is in Postgres.
+# That asymmetry is fine for a development backend and is the reason `e2b`
+# exists; set PLATFORM_SANDBOX_ROOT if you want otherwise.
+#
 # Short on purpose. `srt` opens a Unix socket inside the instance directory, and
 # a socket path over ~104 bytes fails with EINVAL -- which macOS's real temp
 # root (/var/folders/<20 chars>/<12 chars>/T) blows through on its own. A

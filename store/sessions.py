@@ -155,7 +155,20 @@ def archive(session_id: str) -> dict | None:
 
 
 def delete(session_id: str) -> bool:
-    return db.one("""DELETE FROM sessions WHERE id = %s AND status <> 'running'
+    """Delete the row and the filesystem state it owned.
+
+    The handle is read before the delete and discarded after it, in that order:
+    a crash between them orphans a snapshot, where the reverse would delete
+    files still owned by a live row. Archiving deliberately does not do this --
+    it is reversible, and destroying a filesystem in response to an undo-able
+    action is not.
+    """
+    row = db.one("SELECT fs_snapshot FROM sessions WHERE id = %s", session_id)
+    gone = db.one("""DELETE FROM sessions WHERE id = %s AND status <> 'running'
                      RETURNING id""", session_id) is not None
+    if gone and row and row["fs_snapshot"]:
+        import sandbox
+        sandbox.backend().discard(row["fs_snapshot"])
+    return gone
 
 

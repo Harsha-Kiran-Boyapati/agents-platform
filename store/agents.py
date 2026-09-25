@@ -153,7 +153,13 @@ def purge(agent_id: str) -> None:
     take their threads and events with them.
 
     This is a housekeeping verb, not a product one: nothing in the API routes
-    to it. Tests use it so a run does not leave a thousand rows behind.
+    to it. Tests use it so a run does not leave a thousand rows behind -- and
+    since it is what the suite's teardown calls, it has to discard filesystem
+    state too, or every test that runs a tool leaves a snapshot behind.
     """
+    import sandbox
+    for r in db.q("""SELECT fs_snapshot FROM sessions
+                     WHERE agent_id = %s AND fs_snapshot IS NOT NULL""", agent_id):
+        sandbox.backend().discard(r["fs_snapshot"])
     db.q("DELETE FROM sessions WHERE agent_id = %s", agent_id)
     db.q("DELETE FROM agents WHERE id = %s", agent_id)

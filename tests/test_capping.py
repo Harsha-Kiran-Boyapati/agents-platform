@@ -10,7 +10,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from harness.activities import RunToolInput, run_tool, start_sandbox, TurnInput  # noqa: E402
+from harness.activities import (CloseSandboxInput, RunToolInput, TurnInput,   # noqa: E402
+                                close_sandbox, run_tool, start_sandbox)
 from harness.tools import MAX_RESULT_BYTES, cap                       # noqa: E402
 from store import agents, db, events as log, sessions                 # noqa: E402
 
@@ -35,6 +36,8 @@ def _result_for(agent, command):
     use = log.append(s["id"], "agent.tool_use", thread_id=tid,
                      name="bash", input={"command": command}, call_id="c1")
     run_tool(RunToolInput(s["id"], tid, use["id"], instance))
+    # close it: an instance left running is a directory nobody will collect
+    close_sandbox(CloseSandboxInput(s["id"], instance))
     return [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"][0]
 
 
