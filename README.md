@@ -20,6 +20,29 @@ Then <http://127.0.0.1:8080>. `PLATFORM_DATABASE_URL` defaults to
 `postgresql:///cs329z`, which is where this lived before it was its own
 repo — set it, or `createdb cs329z` and ignore it.
 
+### Deploying it
+
+```bash
+PLATFORM_API_TOKEN=... OPENROUTER_API_KEY=... E2B_API_KEY=... docker compose up -d
+```
+
+Four processes: API, Temporal worker, Temporal server, Postgres. One image for
+the API and the worker, since they run the same code and differ only in which
+process starts. `PLATFORM_SANDBOX` defaults to `e2b` in compose — the opposite of
+the library default — because anything reachable over a network must not run the
+agent's shell on the host.
+
+`temporalio/auto-setup` is not what you would run for real: it provisions its own
+namespace on boot and keeps state in the application's Postgres. For a showcase
+that is the right trade.
+
+Two things that cost debugging time and are worth knowing. Temporal binds the
+container's address rather than loopback, so a healthcheck probing
+`localhost:7233` is refused while the server is perfectly healthy — the
+healthcheck uses `hostname -i`. And if something on the host already holds
+`127.0.0.1:8080`, curl reaches *that* and not the container; `docker compose exec
+api` is the unambiguous way in.
+
 ### Sandboxes
 
 `PLATFORM_SANDBOX` selects where a tool's side effects land:

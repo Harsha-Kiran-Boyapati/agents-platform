@@ -1,0 +1,89 @@
+# A showcase deployment: four processes on one machine.
+#
+# temporalio/auto-setup is explicitly not what you would run for real -- it
+# provisions its own namespace on boot and keeps its state in the same Postgres
+# as the application. For a demo that is the right trade; saying so here beats
+# someone discovering it later.
+#
+#   PLATFORM_API_TOKEN=... OPENROUTER_API_KEY=... E2B_API_KEY=... docker compose up
+#
+# PLATFORM_SANDBOX defaults to e2b here, the opposite of the library default:
+# anything reachable over a network must not run the agent's shell on the host.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-platform}
+      POSTGRES_USER: platform
+      POSTGRES_DB: platform
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # the API runs db.setup() on boot, so starting it against a Postgres that
+      # is still initialising is a crash loop rather than a retry
+      test: ["CMD-SHELL", "pg_isready -U platform -d platform"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  temporal:
+    image: temporalio/auto-setup:1.25
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: platform
+      POSTGRES_PWD: ${POSTGRES_PASSWORD:-platform}
+      POSTGRES_SEEDS: postgres
+    ports:
+      - "7233:7233"
+    healthcheck:
+      # `hostname -i`, not localhost: the server binds the container's address, so
+      # a loopback probe is refused while the server is perfectly healthy. That
+      # cost a round of debugging.
+      test: ["CMD-SHELL", "temporal operator cluster health --address $$(hostname -i):7233 | grep -q SERVING"]
+      interval: 5s
+      timeout: 5s
+      # auto-setup provisions its schema and the `default` namespace on first
+      # boot, which takes the better part of a minute on a cold volume
+      retries: 30
+      start_period: 20s
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: &app_env
+      PLATFORM_DATABASE_URL: postgresql://platform:${POSTGRES_PASSWORD:-platform}@postgres:5432/platform
+      TEMPORAL_ADDRESS: temporal:7233
+      PLATFORM_SANDBOX: ${PLATFORM_SANDBOX:-e2b}
+      PLATFORM_API_TOKEN: ${PLATFORM_API_TOKEN:?set a token; an open /v1 is an open tap on the provider account}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?required}
+      E2B_API_KEY: ${E2B_API_KEY:-}
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost:8080/v1/agents -H \"authorization: Bearer $$PLATFORM_API_TOKEN\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  worker:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    environment: *app_env
+    restart: unless-stopped
+    # the same image; only the process differs
+    command: ["python", "-m", "harness.worker"]
+
+volumes:
+  pgdata:

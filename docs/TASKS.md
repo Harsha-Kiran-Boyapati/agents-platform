@@ -55,8 +55,9 @@ you hesitate to run is one you stop running.
 `docs/DEPLOY.md` was assessed on 2026-09-25 and deleted once its content
 became issues #12-#16. The blocker it found: the sandbox runs `shell=True` on
 the host, so the build cannot go behind a public URL until #13 replaces it.
-#12 (environment scrub) and #14 (one bearer token) are done; #13, #15 and #16
-are open, and #11 is what makes it a showcase rather than merely deployed.
+#12 (environment scrub) and #14 (one bearer token) are done; #13 (E2B) and #15
+(compose) are done and a real turn has run on the deployed stack; #16 (build the
+UI) is the last one. #11, the gate, is built.
 
 ## Deferred decisions
 
