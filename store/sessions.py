@@ -1,9 +1,10 @@
 """Sessions: the run, and its threads.
 
-No lease. Exclusivity is `workflow_id = thread_id` in Temporal, which runs at
-most one period per thread; a crashed worker is the cluster's problem, not a
-column's. What survives from the lease era is its trick -- the conditional
-UPDATE -- now guarding the session's derived status instead of ownership.
+Exclusivity is not this module's job: `workflow_id = thread_id` in Temporal
+runs at most one period per thread, so a crashed worker is the cluster's
+problem rather than a column's. The conditional UPDATE here guards the
+session's derived status -- one statement, so a status transition is atomic
+without a lock.
 """
 from __future__ import annotations
 
@@ -104,8 +105,9 @@ def list_all(agent_id: str | None = None, status: str | None = None,
 
 
 def set_status(session_id: str, status: str) -> None:
-    """Status without touching the lease. Temporal owns exclusivity now; this
-    column is what the API and the list screen read."""
+    """The session's derived status, which the API and the list screen read.
+    Unconditional on purpose: the caller has already decided, and exclusivity
+    belongs to Temporal (ADR-0003), not to this column."""
     db.one("UPDATE sessions SET status = %s, updated_at = now() WHERE id = %s RETURNING id",
            status, session_id)
 

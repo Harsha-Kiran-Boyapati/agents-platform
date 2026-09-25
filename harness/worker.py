@@ -1,9 +1,9 @@
 """The Temporal worker, and the one call the API makes to start work.
 
-This file replaces the lease. There is no claim, no heartbeat, no fencing and
-no sweeper hunting expired leases: `workflow_id = thread_id` means Temporal
-runs at most one period per thread, and a worker that dies loses nothing --
-the workflow's history is in the cluster and another worker picks it up.
+`workflow_id = thread_id` means Temporal runs at most one period per thread, so
+exclusivity is a property of the id rather than anything this process tracks. A
+worker that dies loses nothing: the workflow's history is in the cluster and
+another worker picks it up.
 
 Activities here are sync functions doing blocking database and HTTP work, so
 the worker needs a thread pool; that is the `activity_executor`.

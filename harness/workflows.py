@@ -5,9 +5,9 @@ clock, no randomness -- that is the determinism contract, and it is why the
 loop could move here at all: after `step()` became one model request, what was
 left of `drive()` was already pure control flow.
 
-`workflow_id = thread_id` is what replaces the lease. Temporal runs at most one
-workflow per id, so "one period per thread at a time" is a property of the id:
-no claim, no heartbeat, no fencing, no sweeper hunting expired leases.
+`workflow_id = thread_id`: Temporal runs at most one workflow per id, so "one
+period per thread at a time" is a property of the id and nothing here has to
+claim, fence or reclaim anything.
 
 The unit is a *thread's* period, not a session's, because a session's threads
 run concurrently and independently -- verified against a live multiagent

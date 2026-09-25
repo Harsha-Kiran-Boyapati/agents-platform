@@ -32,9 +32,9 @@ async def spawn_turn(session_id: str, kinds: list[str] | None = None) -> bool:
     if not await worker.dispatch(session_id, tid, kind):
         return False
     # The session is running the moment we have accepted work for it, and the
-    # response has to say so -- the reference returns `running`, and the
-    # synchronous lease claim used to give us that for free. The SESSION
-    # bracket is an aggregate, so claiming it here is correct; the THREAD
+    # response has to say so, because the reference returns `running`. Marking
+    # it here rather than in the workflow is what makes that synchronous. The
+    # SESSION bracket is an aggregate, so setting it here is correct; the THREAD
     # bracket stays the workflow's, which is why open_turn still calls
     # begin_session for the paths that do not come through here.
     if sessions.begin_session(session_id):

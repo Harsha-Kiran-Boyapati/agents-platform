@@ -66,13 +66,13 @@ routes = [
 
 @contextlib.asynccontextmanager
 async def lifespan(app):
-    """No background sweeper any more.
+    """Sets up the schema, and deliberately starts nothing else.
 
-    It existed to find sessions whose worker died and whose lease expired.
-    There is no lease: a period is a Temporal workflow, and a worker dying is
-    the cluster's problem -- the history survives and another worker resumes
-    it. What the sweeper also did, closing dangling tool calls, is now the
-    `close_dangling` activity that every period runs before it steps.
+    There is no background sweeper: a period is a Temporal workflow, so a dead
+    worker is the cluster's problem -- the history survives and another worker
+    resumes it. Closing dangling tool calls, which would otherwise need
+    sweeping, is the `close_dangling` activity every period runs before it
+    steps.
     """
     db.setup()
     yield

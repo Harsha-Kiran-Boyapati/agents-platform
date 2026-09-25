@@ -956,10 +956,10 @@ def test_a_rejected_request_terminates_the_session_on_temporal(agent, monkeypatc
 
 
 def test_accepting_work_makes_the_session_running_in_the_response(client, agent):
-    """The reference returns `running`, and the synchronous lease claim used to
-    give us that for free. Signal-with-start is asynchronous, so the session
-    bracket is claimed here instead -- a session IS running the moment we have
-    accepted work for it."""
+    """The reference returns `running`, so the response has to say so.
+    Signal-with-start is asynchronous, so the session bracket is set in the
+    endpoint instead of in the workflow -- a session IS running the moment we
+    have accepted work for it."""
     r = client.post("/v1/sessions", json={
         "agent": agent["id"],
         "initial_events": [{"type": "user.message",
