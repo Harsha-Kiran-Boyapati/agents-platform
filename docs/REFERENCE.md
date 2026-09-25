@@ -404,3 +404,115 @@ which is §7's write showing up in the UI.
   enough to overflow a context window.
 - Whether `sesn_` ids are k-sortable. Event ids are **not** — checked
   across 45 events, lexicographic order ≠ chronological.
+
+---
+
+# Part three — the persistence model, read 2026-09-25
+
+From the published docs for environments, cloud sandboxes, self-hosted
+sandboxes, memory and dreams. Read, not probed, so these are documented claims
+rather than observed behaviour — the distinction the rest of this file keeps.
+
+## Four layers, and we had seen one
+
+| layer | what it is | lifetime |
+|---|---|---|
+| **environment** | reusable *configuration* — packages, networking. No state. | until archived or deleted. **Not versioned** |
+| **sandbox** | a per-session *instance*, a fresh Linux container | the session. "Sessions do not share filesystem state" |
+| **memory store** | the thing that survives a session | independent; its own resource, API and versions |
+| **dream** | periodic consolidation of a memory store | a job producing a *new* store |
+
+The sentence that settles our open question: **"Each session gets its own
+sandbox instance, even when multiple sessions reference the same environment.
+Sessions do not share filesystem state."** The sandbox is scratch. What crosses
+a session boundary is a memory store, attached in `resources[]` and mounted at
+`/mnt/memory/<slug>/`, with `mount_path` returned on the resource.
+
+## Environment
+
+`POST /v1/environments` with `name` and `config`. `config.type` is `cloud` or
+self-hosted. Cloud config carries `packages` (apt, cargo, gem, go, npm, pip,
+applied in alphabetical order, cached across sessions sharing the environment)
+and `networking`: `unrestricted` by default, or `limited` with `allowed_hosts`,
+`allow_mcp_servers`, `allow_package_managers`.
+
+A session takes `environment_id` as a separate field from `agent`.
+
+Archive makes it read-only and existing sessions continue; delete only works
+when no session references it. **Environments are explicitly not versioned** —
+"keep your own record of the changes so you can tell which configuration each
+session used." Worth noting next to how carefully agents *are* versioned.
+
+Cloud sandbox specs: Ubuntu 24.04, x86_64, up to 8 GB memory, up to 10 GB disk.
+
+## Self-hosted sandboxes are a work queue, not a sandbox API
+
+Orchestration stays with Anthropic; tool execution moves to your infrastructure.
+There is **no create/exec/pause/destroy protocol** — a worker polls for work
+items and handles them:
+
+```python
+async for work in client.beta.environments.work.poller(
+        environment_id=..., environment_key=...,
+        block_ms=None, reclaim_older_than_ms=2000, drain=True, auto_stop=False):
+```
+
+`work.id`, `work.data.id` (the session), `work.secret` (per-session token for
+memory access). The worker downloads skills to `<workdir>/skills/<name>/`,
+downloads memory stores to `/mnt/memory/<mount_path>/`, runs the toolset, posts
+results, syncs memory every 15s by default, and posts a stop signal.
+
+**`reclaim_older_than_ms` is a lease**, at the boundary where an internal
+workflow engine cannot reach. We deleted ours for Temporal (ADR-0003); the
+reference reaches for the same mechanism exactly where Temporal would not help.
+
+## Memory stores
+
+`memstore_...`, workspace-scoped, a collection of text documents. Attached at
+session creation only — "adding or removing one from a running session is not
+supported":
+
+```json
+{"type": "memory_store", "memory_store_id": "...",
+ "access": "read_write", "instructions": "..."}
+```
+
+`access` is enforced at the filesystem level. Max 8 stores per session, 10,000
+memories per store, 100 kB per memory. A description of each mount is added to
+the system prompt automatically.
+
+Every mutation creates an immutable **memory version** (`memver_...`), retained
+30 days, with a `redact` endpoint for scrubbing content out of history while
+keeping the audit trail. Versions belong to the store, not the memory, so the
+trail survives deletion. `content_sha256` preconditions give optimistic
+concurrency on edits.
+
+The agent's reads and writes "appear in the event stream as ordinary
+`agent.tool_use` and `agent.tool_result` events" — memory is not a separate
+event vocabulary.
+
+Two warnings worth carrying: `read_write` is the default, and a prompt injection
+can write malicious content that later sessions read as trusted memory; and
+network access in `limited` mode is per *host*, not per operation, so an allowed
+host can be used to exfiltrate. The documented mitigation for the second is
+**setting the bash tool's permission policy to `always_ask` or `auto`** — our
+gate (#11), named as a security control rather than a convenience.
+
+## Dreams
+
+`POST /v1/dreams` with `inputs` (one `memory_store` plus 1–100 `sessions`),
+`model`, optional `instructions` (4,096 chars). Asynchronous:
+`pending → running → completed | failed | canceled`. Produces a **new** output
+store; the input is never modified, so a bad result is discarded rather than
+undone.
+
+Two things about it matter more than the feature.
+
+It is **memory compaction, one level up from ours.** We fold a session's own
+history to fit a context window; this folds many sessions' histories to fit a
+memory store. Same shape, different scope, and both non-destructive.
+
+And **a dream runs as an ordinary session** — `dream.session_id` points at it,
+and it is archived rather than deleted when the dream ends, so the transcript
+stays readable. The platform's own memory-curation feature is an agent running
+on the platform. That is the answer to "what would an app on top look like."

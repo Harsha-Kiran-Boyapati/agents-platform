@@ -16,6 +16,14 @@ week-old session should not find its background processes still running, and
 an agent that is told its files are intact and its processes are not can reason
 about that.
 
+**Corrected 2026-09-25.** This ADR originally said "it is what the reference
+does". The published docs do not say that. They describe a sandbox as
+per-session and explicitly state that sessions do not share filesystem state;
+what crosses a session boundary there is a **memory store**, a separate resource
+mounted into the sandbox. So pausing is *our* design for continuity within a
+session across idle periods, and it stands on its own reasoning. It is not
+copied behaviour, and `REFERENCE.md` part three is the evidence.
+
 ## What this replaced
 
 Two defects, both found by asking what the contract actually was.
