@@ -27,6 +27,7 @@ from store import sessions
 from tools import registry_for
 
 from . import client, compact
+from . import tools as tools_mod
 
 
 # ---- types ------------------------------------------------------------------
@@ -296,9 +297,13 @@ def run_tool(i: RunToolInput) -> ToolOutcome:
     p = use["payload"] or {}
     s = sessions.get(i.session_id)
     res = registry_for(s).run(p["name"], p.get("input") or {})
+    # one chokepoint, so every tool is bounded rather than each tool bounding
+    # itself -- and it happens before the append, which is the whole point
+    text, original = tools_mod.cap(res.text)
+    extra = {"truncated": True, "original_bytes": original} if original else {}
     _emit(i.session_id, i.thread_id)(
         "agent.tool_result", tool_use_id=i.tool_use_event_id, call_id=p.get("call_id"),
-        is_error=res.is_error, content=[{"type": "text", "text": res.text}])
+        is_error=res.is_error, content=[{"type": "text", "text": text}], **extra)
     return ToolOutcome(i.tool_use_event_id, res.is_error)
 
 
