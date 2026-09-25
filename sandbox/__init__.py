@@ -40,3 +40,27 @@ class Sandbox(Protocol):
 
 
 REQUIRED = ("provision", "alive", "execute", "destroy")
+
+ENV_VAR = "PLATFORM_SANDBOX"
+DEFAULT = "local"
+
+
+def backend():
+    """The sandbox implementation in force, chosen by `PLATFORM_SANDBOX`.
+
+    Defaults to `local` rather than to whichever credential happens to be in the
+    environment: a test machine with an E2B key in its shell must not silently
+    start billing and reaching the network. Opting in is explicit.
+
+    A function rather than a module-level binding, so a test can set the variable
+    and a caller can be wrong about it exactly once.
+    """
+    import os
+    name = (os.environ.get(ENV_VAR) or DEFAULT).strip().lower()
+    if name == "e2b":
+        from . import e2b
+        return e2b
+    if name != DEFAULT:
+        raise ValueError(f"{ENV_VAR}={name!r}: expected 'local' or 'e2b'")
+    from . import local
+    return local

@@ -22,7 +22,7 @@ import json
 from dataclasses import dataclass, field
 
 from projections import cost
-from sandbox import local
+import sandbox
 from store import events as log
 from store import sessions
 from tools import registry_for
@@ -167,7 +167,7 @@ def open_turn(i: TurnInput) -> SessionSnapshot:
         raise KeyError(i.session_id)
     thread = sessions.thread(i.thread_id)
     agent = thread["agent_snapshot"] if thread else s["agent_snapshot"]
-    alive = not s["sandbox_id"] or local.alive(s["sandbox_id"])
+    alive = not s["sandbox_id"] or sandbox.backend().alive(s["sandbox_id"])
     if alive and (thread is None or thread["status"] != "running"):
         emit = _emit(i.session_id, i.thread_id)
         # the session bracket wraps the thread bracket, and belongs to whichever

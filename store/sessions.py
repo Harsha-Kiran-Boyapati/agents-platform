@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 
-from sandbox import local
+import sandbox
 
 from . import agents, cursor, db, ids
 
@@ -25,7 +25,7 @@ def create(*, agent_id: str, version: int | None = None, overrides: dict | None 
               VALUES (%s, %s, %s, %s, %s, %s, %s, 'idle', %s) RETURNING id""",
            sid, title, agent_id, snap["version"],
            json.dumps(overrides) if overrides else None, json.dumps(snap),
-           local.provision(sid), json.dumps(budget) if budget else None)
+           sandbox.backend().provision(sid), json.dumps(budget) if budget else None)
     db.one("""INSERT INTO session_threads (id, session_id, parent_thread_id, agent_name,
                                            agent_snapshot, status)
               VALUES (%s, %s, NULL, %s, %s, 'idle') RETURNING id""",

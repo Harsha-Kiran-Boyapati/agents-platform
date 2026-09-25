@@ -43,6 +43,13 @@ sequence it expand–contract instead of forcing it into one commit.
 **Owners.** `be` = `agents-platform` on `main`, which holds the one database.
 `fe` = `agents-platform-fe` on `frontend`. Everything currently open is `be`.
 
+## Tests
+
+`pytest` runs the fast, deterministic suite. `pytest -m live` runs the ones
+needing a real provider. The split is on **speed and repeatability**, not cost:
+a network round trip makes a result depend on someone else's uptime, and a suite
+you hesitate to run is one you stop running.
+
 ## Deploy
 
 `docs/DEPLOY.md` was assessed on 2026-09-25 and deleted once its content

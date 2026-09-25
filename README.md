@@ -20,6 +20,20 @@ Then <http://127.0.0.1:8080>. `PLATFORM_DATABASE_URL` defaults to
 `postgresql:///cs329z`, which is where this lived before it was its own
 repo — set it, or `createdb cs329z` and ignore it.
 
+### Sandboxes
+
+`PLATFORM_SANDBOX` selects where a tool's side effects land:
+
+| value | |
+|---|---|
+| `local` (default) | a directory on this machine. `shell=True` on the host, so **never behind a public URL** — it is remote code execution as the application user |
+| `e2b` | a real sandbox off this machine. Needs `E2B_API_KEY` |
+
+The default is `local` rather than whichever credential is in the environment, so
+a machine with an E2B key does not silently start billing. An unrecognised value
+is refused at startup rather than falling back — `PLATFORM_SANDBOX=E2B` typed
+wrong must not quietly run shell on the host.
+
 Needs Postgres and an OpenRouter key (`OPENROUTER_API_KEY`, or an `sk-or-`
 value in `ANTHROPIC_AUTH_TOKEN`). Agents run **Muse Spark 1.3 Contributor**;
 we own the client, so we are not bound to Anthropic models.

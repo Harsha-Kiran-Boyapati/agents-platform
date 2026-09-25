@@ -14,3 +14,7 @@ temporalio==1.33.0
 
 pytest==9.1.1
 httpx
+
+# The E2B sandbox backend. Optional: PLATFORM_SANDBOX=local needs none of it,
+# and the import is lazy so a machine without it still runs.
+e2b-code-interpreter

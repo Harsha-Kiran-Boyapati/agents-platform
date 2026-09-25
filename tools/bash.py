@@ -6,7 +6,7 @@ duration, because the reference's tool result carries neither.
 from __future__ import annotations
 
 from harness.tools import ToolResult
-from sandbox import local
+import sandbox
 
 
 class Bash:
@@ -20,5 +20,5 @@ class Bash:
         self.sandbox_id = sandbox_id
 
     def run(self, command: str) -> ToolResult:
-        text, err = local.execute(self.sandbox_id, command)
+        text, err = sandbox.backend().execute(self.sandbox_id, command)
         return ToolResult(text, is_error=err)
