@@ -9,14 +9,14 @@ them up without network access.
 
 ```
 #1  T10  concurrent appends drop events    CLOSED         fixed, ADR-0008
-#2  T1   cap tool output before append     task           ──blocks──▶ #9
+#2  T1   cap tool output before append     CLOSED
 #3  T2   session budget ceiling, USD       CLOSED         acceptance step 8
 #4  T3   reconcile cost with the provider  task           live-only
 #5  T4   prove the total order             CLOSED         test now passes
 #6  T7   Idempotency-Key on POST           task
 #7  T9   consolidate the docs              docs           wide refactor
 #8  T11  rename ThreadTurn, or don't       decision
-#9  T5   unfixable overflow fails loudly   task, blocked  blocked by #2
+#9  T5   unfixable overflow fails loudly   CLOSED
 #10 T6   kill the worker, finish anyway    task
 #11 T8   the gate                          task           unblocked
 ```
@@ -42,6 +42,14 @@ sequence it expand–contract instead of forcing it into one commit.
 
 **Owners.** `be` = `agents-platform` on `main`, which holds the one database.
 `fe` = `agents-platform-fe` on `frontend`. Everything currently open is `be`.
+
+## Deploy
+
+`docs/DEPLOY.md` was assessed on 2026-09-25 and deleted once its content
+became issues #12-#16. The blocker it found: the sandbox runs `shell=True` on
+the host, so the build cannot go behind a public URL until #13 replaces it.
+#12 (environment scrub) and #14 (one bearer token) are done; #13, #15 and #16
+are open, and #11 is what makes it a showcase rather than merely deployed.
 
 ## Deferred decisions
 

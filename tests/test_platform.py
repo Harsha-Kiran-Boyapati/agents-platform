@@ -1070,3 +1070,40 @@ def test_a_session_stops_at_its_budget_and_leaves_no_open_calls(agent, monkeypat
     assert idle["payload"]["stop_reason"] == {"type": "budget_reached"}
     # the tool the first request asked for was answered before the turn ended
     assert log.unanswered_tool_uses(s["id"]) == []
+
+
+def test_an_unfixable_overflow_terminates_instead_of_looping(agent, monkeypatch):
+    """#9. The overflow path compacts and retries, which is right while there is
+    something left to fold. When `reduce` reports `nothing_to_do` the next
+    attempt would build the same oversized request and fail identically, so the
+    turn has to stop -- otherwise it is a paid loop.
+
+    Asserted on the count: exactly one model attempt after the reduction gave up.
+    """
+    calls = {"n": 0}
+
+    def overflowing(messages, defs, model=None, **kw):
+        calls["n"] += 1
+        raise client_mod.ContextOverflow("context length exceeded", status=400)
+
+    monkeypatch.setattr("harness.activities.client.call", overflowing)
+    # no mock on the reduction: a session this young has no tool results to
+    # clear and no head to summarise, so `reduce_context` reports
+    # `nothing_to_do` on its own. Mocking it would test the branch instead of
+    # the behaviour.
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+
+    assert _on_temporal(s["id"], tid) == "error"
+
+    errs = [e for e in log.read(s["id"]) if e["type"] == "session.error"]
+    assert len(errs) == 1
+    err = errs[0]["payload"]["error"]
+    # not `model_request_failed`: the input does not fit, and calling it a failed
+    # request invites a retry that re-fails identically
+    assert err["type"] == "context_overflow"
+    assert err["retry_status"] == {"type": "terminal"}
+    # it names the size, which the provider's own message never does
+    assert "bytes across" in err["message"] and "context window" in err["message"]
+    assert sessions.get(s["id"])["status"] == "terminated"

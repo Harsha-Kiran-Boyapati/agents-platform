@@ -18,6 +18,7 @@ what we decided; the log records what happened, and the log wins.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 
 from projections import cost
@@ -239,9 +240,21 @@ def call_model(i: CallModelInput) -> ModelCallResult:
              retry_status={"type": "retrying", "attempt": attempt})
 
     start = emit("span.model_request_start", idempotency_key=i.idempotency_key)
+    msgs = _messages(agent, events)
     try:
-        reply = client.call(_messages(agent, events), registry_for(s).definitions(),
+        reply = client.call(msgs, registry_for(s).definitions(),
                             model=agent["model"]["id"])
+    except client.ContextOverflow as e:
+        emit("span.model_request_end", is_error=True,
+             model_request_start_id=start["id"])
+        # Name the size. An overflow the caller can act on says how big the
+        # request was and how big the window is; the provider's own message says
+        # neither, and "context length exceeded" is not actionable when the cause
+        # is a system prompt nobody has measured.
+        raise client.ContextOverflow(
+            f"{e} (request {_request_bytes(msgs)} bytes across {len(msgs)} messages; "
+            f"context window {compact.window_for(agent)} tokens)",
+            status=e.status) from None
     except Exception as e:
         # close the span, WITHOUT the key -- an error end must never satisfy the
         # idempotency lookup. Three outcomes stay distinguishable: end(ok),
@@ -278,6 +291,12 @@ def call_model(i: CallModelInput) -> ModelCallResult:
                            input_tokens=reply.usage.get("input_tokens", 0),
                            output_tokens=reply.usage.get("output_tokens", 0),
                            model=reply.model, span_event_id=span["id"])
+
+
+def _request_bytes(messages: list[dict]) -> int:
+    """Serialised size of what we tried to send. Bytes rather than tokens because
+    we do not tokenize -- a count we can measure beats one we would estimate."""
+    return len(json.dumps(messages, default=str).encode("utf-8"))
 
 
 def run_tool(i: RunToolInput) -> ToolOutcome:

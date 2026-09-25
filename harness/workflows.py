@@ -107,6 +107,17 @@ def _cause(e: ActivityError) -> str:
     return getattr(c, "type", "") or type(c).__name__
 
 
+def _message(e: ActivityError) -> str:
+    """The activity's own message, not Temporal's wrapper.
+
+    `str(ActivityError)` is the literal string "Activity task failed", which
+    tells a reader nothing -- and it was what every terminal `session.error`
+    carried until a test asked one of them to name a size.
+    """
+    c = getattr(e, "cause", None)
+    return str(getattr(c, "message", None) or c or e)
+
+
 def _retry_status(kind: str) -> str:
     return "terminal" if kind in ("ModelRejected", "ProviderError",
                                   "ContextOverflow") else "exhausted"
@@ -114,8 +125,12 @@ def _retry_status(kind: str) -> str:
 
 def _error_type(kind: str) -> str:
     # our account failing must never render to a user as their request being
-    # rejected, so the two keep different error types all the way out
-    return "provider_unavailable" if kind == "ProviderError" else "model_request_failed"
+    # rejected, so the two keep different error types all the way out. And an
+    # overflow that compaction cannot fix is not a failed request at all: the
+    # input does not fit, and calling it `model_request_failed` invites a retry
+    # that will re-fail identically.
+    return {"ProviderError": "provider_unavailable",
+            "ContextOverflow": "context_overflow"}.get(kind, "model_request_failed")
 
 
 @dataclass
@@ -181,6 +196,11 @@ class ThreadTurn:
                 except ActivityError as e:
                     if _cause(e) == "ContextOverflow" and compactions < MAX_COMPACTIONS:
                         compactions += 1
+                        # `nothing_to_do` means there is nothing left to fold, so
+                        # the next attempt would build the same oversized request
+                        # and fail the same way. Falling through to `raise` here
+                        # is what stops a compact-and-retry loop that would keep
+                        # paying for a request that cannot fit.
                         if (await self._reduce(i, f"of-{n}")).tier != "nothing_to_do":
                             continue
                     if _cause(e) == "BudgetReached":
@@ -204,7 +224,7 @@ class ThreadTurn:
         except ActivityError as e:
             kind = _cause(e)
             await workflow.execute_activity(fail_turn, FailTurnInput(
-                i.session_id, i.thread_id, _error_type(kind), str(e),
+                i.session_id, i.thread_id, _error_type(kind), _message(e),
                 _retry_status(kind)), **SHORT)
             return "error"
 
