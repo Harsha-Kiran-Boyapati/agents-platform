@@ -516,3 +516,71 @@ And **a dream runs as an ordinary session** — `dream.session_id` points at it,
 and it is archived rather than deleted when the dream ends, so the transcript
 stays readable. The platform's own memory-curation feature is an agent running
 on the platform. That is the answer to "what would an app on top look like."
+
+---
+
+# Part four — how files get out, read 2026-09-25
+
+Prompted by a session whose output file was still instantly readable 17h 51m
+after it was created, with 35.6s of active time. Confirmed in the console's own
+network trace, not inferred:
+
+```
+GET /v1/files?scope_id=sesn_01JiF8jbr14KQi8w4tMBDFSf&limit=1000
+GET /v1/files/file_01Q1kJ53FkB9Q9MimHusNbuz/content
+```
+
+**The console does not read the sandbox.** It reads the Files API by `file_id`.
+The file stopped living in a sandbox the moment it was written, which is why
+seventeen hours of idleness cost nothing to recover from — there is nothing to
+recover.
+
+## Three mounts, and a scratch filesystem
+
+| path | what it is |
+|---|---|
+| `/mnt/session/uploads/<name>` | Files API files mounted **in**, read-only copies. `mount_path` is rooted here; omit it and the file lands at `/mnt/session/uploads/<file_id>`. Max 500 per session |
+| `/mnt/session/outputs/` | what the agent writes **out**. Uploaded to the Files API, scoped to the session |
+| `/mnt/memory/<slug>/` | memory stores, synced both ways |
+| everything else | scratch, and not preserved by anything |
+
+So "the sandbox filesystem persists" is the wrong model. **The durable things are
+mounts**, and the working directory is not one of them.
+
+## It is an upload, and it is not instant
+
+The docs are explicit, and it is the opposite of magic:
+
+> Files the agent writes to `/mnt/session/outputs/` appear in the list **shortly
+> after the agent finishes writing them, sometimes a few seconds after the
+> session goes idle**. If an output file you expect is missing, list again after
+> a short delay; once it appears in the list, its upload has finished.
+
+Eventually consistent, with the consistency boundary named. What feels instant at
+read time is object storage; the cost was paid at write time, asynchronously.
+
+## The latency answer
+
+> Creating a session without `initial_events` registers the session but does not
+> start any work; **the environment's sandbox begins provisioning as soon as the
+> session is created, so the first tool call does not wait on it.**
+
+That is the whole trick, and it is not clever — it is just early. Provisioning
+overlaps with the user thinking, typing, and the first model request. By the
+time a tool runs, the box is warm.
+
+**We do the opposite.** ADR-0012 provisions lazily, before the first tool call,
+so a session that only ever talks never pays for a sandbox. That is the better
+trade for cost and the worse one for latency, and it is a divergence we chose
+rather than inherited. Filed as #21.
+
+## What this says about our snapshots
+
+We snapshot the whole filesystem per turn (ADR-0012). The reference appears not
+to preserve a working directory at all — it preserves what you put in a durable
+mount. That is simpler and it is why `outputs` exists as a distinct path rather
+than a convention.
+
+Our design is not wrong: a snapshot gives continuity for *anything* the agent
+left lying around, which a mount does not. But it is heavier, and it solves a
+problem the reference chose to define away.
