@@ -80,7 +80,6 @@ export function SessionDetail({ id }: { id: string }) {
         <Chip onClick={() => go(`#/agents/${s.agent_snapshot.id}`)}
               title={`${s.agent_snapshot.model.id} · v${s.agent_snapshot.version}`}>
           {s.agent_snapshot.name}</Chip>
-        {s.sandbox_id && <Chip title="Sandbox this session owns">{s.sandbox_id}</Chip>}
 
         <Stat icon={<ITimer />} v={dur(s.created_at, s.updated_at)}
               title={`Wall-clock from ${stamp(s.created_at)} to ${stamp(s.updated_at)}`} />

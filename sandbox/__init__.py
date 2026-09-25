@@ -10,10 +10,19 @@ real provider is one file.
 
 Deliberately absent: volumes, file upload/download, network policy.
 
-**Lifetime.** A sandbox belongs to one session and is never shared (ADR-0005).
-Its *filesystem* outlives idle periods; its *memory and processes* do not. That
-split is the whole contract: `pause` at the end of a turn, and the next `execute`
-resumes from the snapshot.
+**The state of a sandbox is its filesystem. That is all it is.**
+
+Not an entity with a lifecycle you can observe, and not something a consumer can
+name: `sandbox_id` is a storage key and stays off the wire (ADR-0011). A session
+either still has its files or it does not. The five methods below are how *we*
+manage that state, not a resource we expose.
+
+It follows that the filesystem outlives idle periods and memory does not
+(ADR-0010) -- `pause` at the end of a turn, and the next `execute` resumes from
+the snapshot. Processes are not state worth keeping, because they are not the
+filesystem.
+
+A sandbox belongs to one session and is never shared (ADR-0005).
 """
 from __future__ import annotations
 

@@ -3,7 +3,7 @@ from starlette.requests import Request
 from store import sessions
 
 from . import _page
-from ._json import J
+from ._json import J, session_json
 
 
 async def create(request: Request):
@@ -31,7 +31,7 @@ async def create(request: Request):
     if b.get("initial_events"):
         await ev.spawn_turn(s["id"])
         s = sessions.get(s["id"])
-    return J(s, status_code=201)
+    return J(session_json(s), status_code=201)
 
 
 def list_(request: Request):
@@ -43,12 +43,13 @@ def list_(request: Request):
                         **_page.params(request))
     except _page.Invalid as e:
         return J({"error": str(e)}, status_code=400)
+    out["data"] = [session_json(r) for r in out["data"]]
     return J(out)
 
 
 def get(request: Request):
     s = sessions.get(request.path_params["id"])
-    return J(s) if s else J({"error": "not found"}, status_code=404)
+    return J(session_json(s)) if s else J({"error": "not found"}, status_code=404)
 
 
 async def update(request: Request):
@@ -68,7 +69,7 @@ async def update(request: Request):
             return J({"error": "cannot change the budget of a running session; "
                                "interrupt it first"}, status_code=409)
         log.append(sid, "session.updated", budget=b["budget"])
-    return J(sessions.get(sid))
+    return J(session_json(sessions.get(sid)))
 
 
 def _bad_budget(budget) -> str | None:
@@ -108,14 +109,14 @@ async def archive(request: Request):
     if s is None:
         return J({"error": "not found"}, status_code=404)
     if s["archived_at"]:
-        return J(s)
+        return J(session_json(s))
     out = sessions.archive(sid)
     if out is None:
         return J({"error": "cannot archive a running session; interrupt it first"},
                  status_code=409)
     from store import events as log
     log.append(sid, "session.updated", archived=True)
-    return J(out)
+    return J(session_json(out))
 
 
 async def delete(request: Request):

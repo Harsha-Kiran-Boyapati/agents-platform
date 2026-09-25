@@ -14,6 +14,22 @@ class J(JSONResponse):
         return json.dumps(content, default=_enc).encode()
 
 
+# Storage keys the wire has no use for. `sandbox_id` is the clearest case: no
+# endpoint accepts one, so a consumer can do nothing with it, and which id a
+# backend minted is our business. The reference exposes no sandbox at all --
+# what it exposes is `resources`, the things mounted INTO a session.
+INTERNAL = ("sandbox_id",)
+
+
+def session_json(s: dict) -> dict:
+    """A session as a consumer sees it.
+
+    The state of a sandbox is its filesystem and nothing else, so there is no
+    sandbox to name -- only a session that does or does not still have its files.
+    """
+    return {k: v for k, v in s.items() if k not in INTERNAL}
+
+
 def event_json(e: dict) -> dict:
     """Wire shape: flat, minimal. Storage keys stay in the row."""
     out = {"id": e["id"], "type": e["type"],

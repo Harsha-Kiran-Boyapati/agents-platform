@@ -153,7 +153,9 @@ Four corrections the SDK forced:
   The platform has it, so we do.
 - **No `sandbox_id`.** The sandbox is never exposed. What *is* exposed is
   `resources`: a union of `github_repository`, `file` and `memory_store`
-  — things mounted into the session, not the box itself.
+  — things mounted into the session, not the box itself. **Applied**
+  2026-09-25, ADR-0011: the column stays, the wire shape drops it.
+  `resources` is not built.
 - **No `stop_reason` column.** Stop reasons live on events, not on the
   session resource. A session's "why did it stop" is read from its last
   `session.status_idle`.

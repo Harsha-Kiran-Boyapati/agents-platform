@@ -1353,3 +1353,19 @@ def test_the_full_gate_flow_over_http(client, agent, monkeypatch):
     assert _on_temporal(s["id"], tid) == "end_turn"
     out = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"][0]
     assert "gated" in out["payload"]["content"][0]["text"]
+
+
+def test_a_session_never_carries_a_sandbox_id_on_the_wire(client, agent):
+    """ADR-0011. The state of a sandbox is its filesystem, so there is nothing
+    to name -- and no endpoint ever accepted one, so it was an implementation
+    detail of whichever provider was configured, offered to every consumer."""
+    made = client.post("/v1/sessions", json={"agent": agent["id"]})
+    sid = made.json()["id"]
+    assert "sandbox_id" not in made.json()
+    assert "sandbox_id" not in client.get(f"/v1/sessions/{sid}").json()
+    assert "sandbox_id" not in client.post(f"/v1/sessions/{sid}",
+                                           json={"title": "t"}).json()
+    assert all("sandbox_id" not in r for r in client.get("/v1/sessions").json()["data"])
+    assert "sandbox_id" not in client.post(f"/v1/sessions/{sid}/archive").json()
+    # the column is untouched: this is a wire decision, not a storage one
+    assert sessions.get(sid)["sandbox_id"]

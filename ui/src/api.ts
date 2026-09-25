@@ -12,7 +12,7 @@ export type Agent = {
 };
 export type Session = {
   id: string; title: string | null; status: 'idle' | 'running' | 'terminated';
-  agent_name?: string; agent_snapshot: Agent; sandbox_id: string | null;
+  agent_name?: string; agent_snapshot: Agent;
   usage: { input_tokens?: number; output_tokens?: number };
   archived_at: string | null; created_at: string; updated_at: string;
 };

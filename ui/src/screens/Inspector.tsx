@@ -142,7 +142,6 @@ export function Inspector({ s, tab, setTab, picked, onPick, nonce, close, events
                 <tr><td>Updated</td><td>{stamp(s.updated_at)}</td></tr>
                 <tr><td>Agent</td><td>{s.agent_snapshot.name} · v{s.agent_snapshot.version}</td></tr>
                 <tr><td>Model</td><td className="mono">{s.agent_snapshot.model.id}</td></tr>
-                <tr><td>Sandbox</td><td className="mono">{s.sandbox_id || '—'}</td></tr>
               </tbody>
             </table>
             <h2 style={{ margin: '18px 0 8px' }}>Usage</h2>
