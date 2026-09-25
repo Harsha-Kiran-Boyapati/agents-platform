@@ -8,22 +8,21 @@ them up without network access.
 ## The map
 
 ```
-#1  T10  concurrent appends drop events    bug, decision  ──blocks──▶ #11
+#1  T10  concurrent appends drop events    CLOSED         fixed, ADR-0008
 #2  T1   cap tool output before append     task           ──blocks──▶ #9
 #3  T2   session budget ceiling, USD       task
 #4  T3   reconcile cost with the provider  task           live-only
-#5  T4   prove the total order             task           closed by #1
+#5  T4   prove the total order             CLOSED         test now passes
 #6  T7   Idempotency-Key on POST           task
 #7  T9   consolidate the docs              docs           wide refactor
 #8  T11  rename ThreadTurn, or don't       decision
 #9  T5   unfixable overflow fails loudly   task, blocked  blocked by #2
 #10 T6   kill the worker, finish anyway    task
-#11 T8   the gate                          task, blocked  blocked by #1
+#11 T8   the gate                          task           unblocked
 ```
 
-`#1 → #11` is the edge that matters: multiagent means concurrent writers in one
-session, so building the gate on an append path that drops 0.5% of events would
-bake the defect in.
+`#1 → #11` was the edge that mattered, and #1 is now fixed, so the gate is
+unblocked. Kept in the map as the record of why it was sequenced that way.
 
 ## The rules
 

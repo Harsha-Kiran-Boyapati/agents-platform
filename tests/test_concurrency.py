@@ -27,17 +27,14 @@ def agent():
     agents.purge(a["id"])
 
 
-@pytest.mark.xfail(
-    reason="T10: two concurrent appends read the same max(processed_at) under "
-           "autocommit, compute the same +1us, and the unique constraint drops "
-           "the loser. ~0.5% loss at this contention. Flips to XPASS when fixed.",
-    strict=False)
 def test_concurrent_appends_never_collide(agent):
-    """The no-`seq` decision rests on this. Ordering holds; availability does not.
+    """The no-`seq` decision rests on this: a total order per session, with no
+    event lost to get it.
 
-    Contention is deliberately high -- codex wrote this at 8x20, which passed
-    standalone and failed under suite load, so the level was chosen by what
-    reproduces rather than by what looks reasonable.
+    Contention is deliberately high. This started at 8x20, which passed
+    standalone and failed under suite load, so the level is set by what
+    reproduced the loss rather than by what looked reasonable. Before
+    `_positioned` retried, this lost roughly one event per 1600 appends.
     """
     session = sessions.create(agent_id=agent["id"])
     barrier = Barrier(THREADS)

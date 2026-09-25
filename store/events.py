@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import psycopg
+
 from . import cursor, db, ids
 
 # monotonic per session: never equal to, never behind, the previous row
@@ -17,10 +19,52 @@ _NEXT = """COALESCE(
     (SELECT max(processed_at) FROM events WHERE session_id = %s) + interval '1 microsecond',
     now())"""
 
+MAX_POSITION_ATTEMPTS = 8
+
+
+def _positioned(sql: str, *args) -> dict:
+    """Run a statement that computes its own `processed_at`, retrying on collision.
+
+    `_NEXT` reads `max(processed_at)` and the write lands after it, so under
+    `autocommit=True` two concurrent writers read the same max, compute the same
+    microsecond, and `UNIQUE (session_id, processed_at)` rejects the loser.
+    Measured at roughly one loss per 1600 appends before this existed -- and a
+    lost event in a log that *is* the state is unrecoverable.
+
+    The retry is the whole fix, and it is cheap because the statement recomputes
+    `max()`: by the time the loser tries again the winner's row is committed, so
+    it lands one microsecond behind it. Measured 1 retry in 4800 appends at 16
+    writers and 0 in 4800 at 64. Bumping a candidate in Python instead would
+    reuse a stale value and could collide again.
+
+    Retrying rather than widening the constraint is deliberate. Scoping
+    uniqueness per thread also stops the loss, but it lets two threads share a
+    position, and the total order per session is what `read_for_model` slices on
+    and what cursor pagination keys on. See docs/adr/0008.
+    """
+    for attempt in range(1, MAX_POSITION_ATTEMPTS + 1):
+        try:
+            return db.one(sql, *args)
+        except psycopg.errors.UniqueViolation:
+            if attempt == MAX_POSITION_ATTEMPTS:
+                # Not a lost event: the caller still gets to decide. Silently
+                # dropping it is what this function exists to prevent.
+                raise PositionContention(
+                    f"could not place an event after {attempt} attempts") from None
+
+
+class PositionContention(RuntimeError):
+    """Every attempt to place an event collided.
+
+    Unreachable at any contention we have measured. If it ever fires, something
+    is writing to one thread from two places at once -- exclusivity is
+    `workflow_id = thread_id`, so that is a broken invariant, not load.
+    """
+
 
 def append(session_id: str, type: str, *, thread_id: str | None = None, **payload) -> dict:
     """Emit an event. Durable before it is streamed."""
-    return db.one(
+    return _positioned(
         f"""INSERT INTO events (id, session_id, thread_id, type, payload, processed_at)
             VALUES (%s, %s, %s, %s, %s, GREATEST(now(), {_NEXT}))
             RETURNING *""",
@@ -36,7 +80,10 @@ def queue(session_id: str, type: str, **payload) -> dict:
 
 
 def mark_processed(event_id: str, session_id: str, thread_id: str | None = None) -> dict:
-    return db.one(
+    """Give a queued event its position. Races `append` for it, so it retries
+    too -- a send arriving while a worker emits is the ordinary case, not an
+    exotic one."""
+    return _positioned(
         f"""UPDATE events SET processed_at = GREATEST(now(), {_NEXT}), thread_id = %s
             WHERE id = %s RETURNING *""",
         session_id, thread_id, event_id)
