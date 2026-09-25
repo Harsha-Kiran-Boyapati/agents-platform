@@ -14,7 +14,7 @@ them up without network access.
 #4  T3   reconcile cost with the provider  task           live-only
 #5  T4   prove the total order             CLOSED         test now passes
 #6  T7   Idempotency-Key on POST           CLOSED
-#7  T9   consolidate the docs              docs           wide refactor
+#7  T9   consolidate the docs              CLOSED         12 files -> 8
 #8  T11  rename ThreadTurn, or don't       decision
 #9  T5   unfixable overflow fails loudly   CLOSED
 #10 T6   kill the worker, finish anyway    CLOSED         acceptance step 5
@@ -53,7 +53,7 @@ are open, and #11 is what makes it a showcase rather than merely deployed.
 
 ## Deferred decisions
 
-Open in `docs/hk-decisions.md`, blocking nothing in `ACCEPTANCE.md`. Listed so
+Open in the list below, blocking nothing in `ACCEPTANCE.md`. Listed so
 they are visible without looking like work in flight. Deferred 2026-09-25.
 
 - what happens to files and artifacts generated in a session

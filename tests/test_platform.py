@@ -1,4 +1,4 @@
-"""P1 conformance. Each test names an obligation from docs/VERIFICATION.md."""
+"""P1 conformance. Each test names an obligation from docs/REFERENCE.md."""
 import os
 import sys
 
@@ -312,7 +312,7 @@ def test_ui_read_side_contracts(client, agent):
     assert e["preview"] == "5 in / 2 out cumulative"                 # beats raw-JSON fallback
 
 
-# ---- compaction (docs/HARNESS.md, docs/RUNTIME.md §3)
+# ---- compaction (docs/RUNTIME.md §3)
 def _long_history(sid, n=10):
     for i in range(n):
         log.append(sid, "user.message", content=[{"type": "text", "text": f"ask {i}"}])
@@ -601,7 +601,7 @@ def test_read_after_cursor_is_incremental(agent):
 
 
 
-# ---- the harness contract (docs/HARNESS.md)
+# ---- the harness contract (docs/TEMPORAL.md)
 def test_the_pure_half_cannot_reach_the_store():
     """What keeps step() stateless is not a folder -- folders enforce nothing --
     it is that these four files CANNOT read the database. Everything needed to

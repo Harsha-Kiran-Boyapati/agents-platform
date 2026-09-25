@@ -3,7 +3,7 @@
 A runtime that runs agents **as data**: an agent is a row, a session is a
 run, and an append-only event log is the only store. Modelled on Claude
 Managed Agents, which is the conformance target rather than a dependency —
-`docs/VERIFICATION.md` lists every behaviour we copy and the evidence for it.
+`docs/REFERENCE.md` lists every behaviour we copy and the evidence for it.
 
 The through-line: **the log is the state.** Recovery replays it, compaction
 folds it, and three projections read it. Nothing caches a view.
@@ -83,19 +83,27 @@ path.
   terminated session keeps an unprocessed event forever, so every projection
   filters it.
 
-`docs/FINDINGS.md` has the traces behind each.
+`docs/REFERENCE.md` has the traces behind each.
 
-## Docs
+## Docs — read this when
 
-| | |
+One of these is normative and the rest are journals. That distinction is the
+point: `API.md` must be true at every commit, and a behaviour change updates it
+in the same commit. A journal entry is dated and is *not* corrected — it records
+what was true then, which is why it cannot rot.
+
+| read | when |
 |---|---|
-| `docs/SPEC.md` | nouns, decisions, components, phases |
-| `docs/API.md` | tables, endpoints, dry runs |
-| `docs/HARNESS.md` | the loop contract |
-| `docs/RUNTIME.md` | failure, resume, compaction, traces |
-| `docs/FINDINGS.md` | what the live reference actually does |
-| `docs/VERIFICATION.md` | conformance target: behaviour → obligation → phase |
-| `docs/UI.md` | the two screens, after P1 |
+| **`CONTEXT.md`** | first, always. The glossary — what a turn, thread, event and projection mean here, and which words to avoid |
+| **`docs/adr/`** | you are about to change something and want to know why it is the way it is. Numbered, immutable, one paragraph each |
+| **`docs/API.md`** | **normative.** Tables, endpoints, wire shapes, and the divergences from the reference |
+| `docs/ACCEPTANCE.md` | you want to know whether this works. Eight steps; when they pass, it works |
+| `docs/TASKS.md` | you want to know what is left. The list lives in GitHub Issues; this holds the rules it follows |
+| `docs/RUNTIME.md` | something failed and you need to know what happens next — recovery, compaction, traces |
+| `docs/TEMPORAL.md` | you are changing the workflow or an activity |
+| `docs/COST.md` | anything to do with money |
+| `docs/REFERENCE.md` | you want to know what Claude Managed Agents actually does, and what that obliged us to |
+| `docs/UI.md` | you are changing a screen |
 
 ## Tests
 

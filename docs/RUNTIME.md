@@ -95,7 +95,7 @@ a wrong retry is visible in the log rather than silent.
 
 **The platform does exactly this.** A denied tool call comes back as a
 normal `agent.tool_result` with `is_error: true` and a readable
-explanation — not as a hole in the transcript (`FINDINGS.md` §3). So a
+explanation — not as a hole in the transcript (`REFERENCE.md` part two §3). So a
 synthetic error result is the house style, not a workaround. `04-memory`
 already calls pair integrity a storage invariant, and
 `utils/openai_format.close_dangling()` is the same idea on transcripts.
@@ -209,7 +209,7 @@ carry it:
   the fact an operator is looking for.
 
 The reader folds a session and prints the span tree. Not a turn — there
-is no turn (`FINDINGS.md` §1).
+is no turn (`REFERENCE.md` part two §1).
 The table also answers what no trace viewer does, in SQL — which tools
 get called, what they cost, how often a gate is denied.
 
@@ -239,7 +239,7 @@ All of the above is implemented and tested offline (`tests/test_platform.py`):
   rescheduled event carries `maybe_charged` so that waste is countable.
   Because retry lives above `step()`, **each attempt is its own span**; the
   previous shape recorded N billed requests as one, so every attempt but the
-  winner was paid for and never written down. See `HARNESS.md`.
+  winner was paid for and never written down. See `TEMPORAL.md`.
 - **Interrupts.** A queued `user.interrupt` is *not* applied with the rest of
   the input — applying it up front consumed it before the loop could see it,
   merging the follow-up into the same period. It stays queued until the loop

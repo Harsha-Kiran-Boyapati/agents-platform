@@ -7,7 +7,7 @@ differ, the SDK types win — they are the wire contract.
 
 **No runtime types appear here.** No checkpointer keys, no graph
 namespaces, no framework vocabulary in any table or endpoint. The events
-table is the state (SPEC.md, *State is a projection*), so there is
+table is the state (ADR-0001), so there is
 nothing to key against a foreign store.
 
 ## Conventions
@@ -256,7 +256,7 @@ emitted together get consecutive single-microsecond increments:
 
 It holds across concurrent threads: in a live multiagent session where a
 coordinator and its child interleave on one stream, sorting by
-`processed_at` reproduced arrival order exactly (`FINDINGS.md` §2).
+`processed_at` reproduced arrival order exactly (`REFERENCE.md` part two §2).
 
 So there is no `seq` column. An earlier draft had one, per-thread, plus a
 second per-session counter for NULL-thread events, plus a scope-dependent
@@ -265,7 +265,7 @@ sort. All of it was reimplementing what `processed_at` already does.
 There is no `turn_id` either. A turn is real — it is the `running…idle`
 stretch — but it has no **identity** worth handing out, and the evidence is
 about its boundaries: two `user.message` events can fall inside one turn, and
-a turn can contain zero model requests (`FINDINGS.md` §1). Nothing can be
+a turn can contain zero model requests (`REFERENCE.md` part two §1). Nothing can be
 grouped by it, so nothing needs to name it.
 
 ### `stop_reason` is an object### `stop_reason` is an object, not a string
@@ -422,7 +422,7 @@ Five things this changes:
   is event 2, so `user.message` → idle loses its own opening — but
   `running` → `idle` is not a turn either. A later probe put **two**
   `user.message` events inside one such period, and produced a period
-  with zero model requests. `FINDINGS.md` §1 has the traces. Nothing in
+  with zero model requests. `REFERENCE.md` part two §1 has the traces. Nothing in
   this schema groups by turn.
 - **Tool events are siblings of model-request spans, not children.**
   `agent.tool_use` / `agent.tool_result` land *between* one
@@ -453,7 +453,7 @@ The live data is why there is no `seq` column:
 Consecutive **single-microsecond** increments. The platform is
 synthesising order into `processed_at` for events emitted together — it
 is a sequence number in timestamp clothing, which is why listing orders
-by it. It holds across concurrent threads too (`FINDINGS.md` §2), so a
+by it. It holds across concurrent threads too (`REFERENCE.md` part two §2), so a
 column of our own would only reimplement it.
 
 #### Field shapes, exactly
@@ -483,7 +483,7 @@ a summer that assumes one will silently miss the other.
 
 `session.usage` fires **once per thread idle** — not per session idle,
 and not per turn. In a multiagent session it appears after a child
-thread goes idle with no session-level idle nearby (`FINDINGS.md` §6).
+thread goes idle with no session-level idle nearby (`REFERENCE.md` part two §6).
 It carries cumulative totals plus an echo of the budget.
 
 ### 5. A gated turn — built, see `docs/adr/0009`
@@ -550,7 +550,7 @@ Two, both forced by being a database rather than a stream:
    backfills to a single default environment.
 
 Earlier drafts also deviated with `seq` and `turn_id`. Both were removed
-after `FINDINGS.md` showed the platform needs neither, and that one of
+after `REFERENCE.md` showed the platform needs neither, and that one of
 them encoded a concept ("turn") that does not exist.
 
 **Not building:** permission policies beyond one gate, MCP connector,

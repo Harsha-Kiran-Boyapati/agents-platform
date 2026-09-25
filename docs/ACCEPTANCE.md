@@ -34,7 +34,7 @@ other step.
 Steps deliberately **not** included:
 
 - **Conformance percentage** against Claude Managed Agents. It measures
-  fidelity, not function. Conformance lives in `VERIFICATION.md` and is a
+  fidelity, not function. Conformance lives in `REFERENCE.md` and is a
   separate question from whether the thing works.
 - **A second consumer running on it.** The honest proof that this is a
   platform, and the port of `05-project` was explicitly dropped. Revisit after

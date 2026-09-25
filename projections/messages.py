@@ -3,7 +3,7 @@
 The lossless projection. Because the log is the source of truth this is the
 only path from state to a model call, so anything it drops is gone.
 
-Three rules the reference forced (docs/VERIFICATION.md):
+Three rules the reference forced (docs/REFERENCE.md):
   - events with processed_at NULL are skipped: they never happened
   - N tool_result events regroup into ONE user message
   - grouping is by the run of tool_use events, never by span boundaries

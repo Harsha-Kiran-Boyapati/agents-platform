@@ -90,7 +90,7 @@ _Avoid_: truncation, pruning, trimming
 
 **Reference**:
 Claude Managed Agents, which this platform is measured against and does not
-depend on. Behaviour we copy is evidenced in `docs/VERIFICATION.md`.
+depend on. Behaviour we copy is evidenced in `docs/REFERENCE.md`.
 _Avoid_: upstream, the API, Anthropic, the real one
 
 **Consumer**:

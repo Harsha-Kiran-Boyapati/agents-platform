@@ -1,8 +1,10 @@
-# 06-platform — the turn as a workflow
+# The turn as a workflow
 
-We are moving the orchestration to Temporal. This file is the design:
-what is an activity, what is workflow code, how threads become child
-workflows, and which timeouts replace which missing ones.
+How orchestration works: what is an activity, what is workflow code, how
+threads become child workflows, and which timeouts bound what. Written as a
+plan before the move and kept as the description afterwards, so anything
+phrased as intention below has since happened — `docs/adr/0003` is the decision
+itself, and this is the mechanism.
 
 ## Why
 
