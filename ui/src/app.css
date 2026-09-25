@@ -643,3 +643,15 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
 .turn:hover .peek, .peek:focus-visible { opacity: 1; }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The token gate. Centred, minimal, and deliberately not the console's shell:
+   there is nothing to navigate to until it is answered. */
+.gate { display: grid; place-items: center; min-height: 100vh; padding: 16px; }
+.gate form { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 360px; }
+.gate h1 { font-size: 18px; font-weight: 600; margin: 0; }
+.gate p { margin: 0; color: var(--fg-muted, #6b7280); font-size: 13px; }
+.gate code { font-size: 12px; }
+.gate input { padding: 8px 10px; font: inherit; }
+.gate button { padding: 8px 10px; font: inherit; cursor: pointer; }
+.gate button:disabled { opacity: .5; cursor: default; }
+.gate .err { color: var(--danger, #b42318); }

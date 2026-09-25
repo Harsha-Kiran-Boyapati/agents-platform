@@ -1,3 +1,5 @@
+import { authHeaders } from './auth';
+
 export type Ev = {
   id: string; type: string; processed_at: string | null; preview?: string;
   [k: string]: unknown;
@@ -22,12 +24,20 @@ export type Block =
   | { kind: 'terminated'; at: string }
   | { kind: 'queued'; type: string; preview: string };
 
+export class Unauthorized extends Error {}
+
 async function req<T>(path: string, body?: unknown, method?: string): Promise<T> {
-  const r = await fetch('/v1' + path, body === undefined && !method ? undefined : {
-    method: method ?? 'POST',
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+  const r = await fetch('/v1' + path, {
+    method: method ?? (body === undefined ? 'GET' : 'POST'),
+    headers: {
+      ...authHeaders(),
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  // A distinct type, because every screen needs to react to this the same way --
+  // ask for a token -- and none of them should have to parse a message to know.
+  if (r.status === 401) throw new Unauthorized('a token is required');
   if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
   return r.json() as Promise<T>;
 }

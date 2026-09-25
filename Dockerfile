@@ -1,3 +1,14 @@
+# The UI is built here rather than committed. `ui/dist` is a build artifact and
+# belongs in .gitignore, but a container that skipped this step would serve the
+# API's "not built" page -- honest, and not a showcase.
+FROM node:22-slim AS ui
+WORKDIR /ui
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci
+COPY ui/ ./
+RUN npm run build
+
+
 # One image, two entrypoints. The API and the Temporal worker run the same code
 # and differ only in which process starts -- a second image would be a second
 # thing to keep in step for no benefit.
@@ -17,6 +28,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
+COPY --from=ui /ui/dist ./ui/dist
 
 # Not root. The sandbox means a tool call does not execute here, but an
 # unauthenticated bug should not get root either.

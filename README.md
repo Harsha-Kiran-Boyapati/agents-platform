@@ -26,6 +26,9 @@ repo — set it, or `createdb cs329z` and ignore it.
 PLATFORM_API_TOKEN=... OPENROUTER_API_KEY=... E2B_API_KEY=... docker compose up -d
 ```
 
+Then <http://localhost:8080>, which asks for the token once and remembers it.
+Set `PLATFORM_PORT` if something on the host already holds 8080.
+
 Four processes: API, Temporal worker, Temporal server, Postgres. One image for
 the API and the worker, since they run the same code and differ only in which
 process starts. `PLATFORM_SANDBOX` defaults to `e2b` in compose — the opposite of

@@ -91,3 +91,33 @@ def test_the_ui_path_stays_public(client, guarded):
     under /v1 and is guarded."""
     r = client.get("/")
     assert r.status_code != 401
+
+
+# ---- the cookie path, for EventSource
+def test_the_cookie_is_accepted_because_eventsource_cannot_send_headers(client, guarded):
+    """A header-only rule would mean the UI's event stream never authenticates,
+    so the transcript never updates."""
+    client.cookies.set("platform_token", TOKEN)
+    try:
+        assert client.get("/v1/agents").status_code == 200
+    finally:
+        client.cookies.clear()
+
+
+def test_a_wrong_cookie_is_401(client, guarded):
+    client.cookies.set("platform_token", "wrong")
+    try:
+        assert client.get("/v1/agents").status_code == 401
+    finally:
+        client.cookies.clear()
+
+
+def test_the_header_wins_over_a_cookie(client, guarded):
+    """A stale cookie must not defeat an explicit header -- otherwise a browser
+    that logged in once can never be corrected without clearing site data."""
+    client.cookies.set("platform_token", "stale")
+    try:
+        r = client.get("/v1/agents", headers={"authorization": f"Bearer {TOKEN}"})
+        assert r.status_code == 200
+    finally:
+        client.cookies.clear()

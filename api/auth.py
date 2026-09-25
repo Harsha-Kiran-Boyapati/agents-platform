@@ -20,11 +20,32 @@ from ._json import J
 
 ENV_VAR = "PLATFORM_API_TOKEN"
 PROTECTED = "/v1"
+COOKIE = "platform_token"
 
 
 def configured_token() -> str | None:
     t = (os.environ.get(ENV_VAR) or "").strip()
     return t or None
+
+
+def _presented(request) -> str:
+    """The token the caller offered, from the header or the cookie.
+
+    Two places, for one reason: `EventSource` cannot send custom headers. The
+    event stream is the UI's main read path, so a header-only rule would mean the
+    transcript never updates -- and putting a credential in the query string,
+    the other common workaround, writes it into every access log.
+
+    The cookie is `SameSite=Strict` and same-origin, which is what stops another
+    site driving this API with the browser's own credential. It is a showcase
+    gate, not a session system: a real one gets short-lived tokens and a CSRF
+    token of its own.
+    """
+    header = request.headers.get("authorization") or ""
+    scheme, _, presented = header.partition(" ")
+    if scheme.lower() == "bearer" and presented.strip():
+        return presented.strip()
+    return request.cookies.get(COOKIE, "")
 
 
 class BearerToken(BaseHTTPMiddleware):
@@ -40,10 +61,8 @@ class BearerToken(BaseHTTPMiddleware):
         if token is None or not request.url.path.startswith(PROTECTED):
             return await call_next(request)
 
-        header = request.headers.get("authorization") or ""
-        scheme, _, presented = header.partition(" ")
         # constant time, so a wrong token cannot be found a character at a time
-        if scheme.lower() != "bearer" or not hmac.compare_digest(presented.strip(), token):
+        if not hmac.compare_digest(_presented(request), token):
             return J({"error": "unauthorized"}, status_code=401,
                      headers={"www-authenticate": "Bearer"})
         return await call_next(request)
