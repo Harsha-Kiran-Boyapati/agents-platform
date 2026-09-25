@@ -20,7 +20,7 @@ two phases that were "next" for three days stayed unbuilt.
 | 5 | **kill the worker mid-tool-call**; the session completes and the command ran **once** | durability | ⚠️ partly |
 | 6 | the **UI transcript** reads correctly, in order, interruption visible | the read path | ✅ |
 | 7 | **cost** is non-zero and every charge carries a provider `generation_id` | billing is honest | ⚠️ partly |
-| 8 | a **budget ceiling** stops a runaway before it spends past it | the ceiling | ❌ |
+| 8 | a **budget ceiling** stops a runaway before it spends past it | the ceiling | ✅ |
 
 ## Why these eight and not others
 

@@ -84,3 +84,34 @@ def as_money(usd: Decimal) -> dict:
     """
     cents = (usd * 100).quantize(Decimal(1), rounding=ROUND_CEILING)
     return {"amount": str(int(cents)), "currency": "USD"}
+
+
+def ceiling(budget: dict | None) -> Decimal | None:
+    """The budget's limit in USD, or None for unbounded.
+
+    Named `max_list_cost` by the reference, and it bounds `list_cost` -- the two
+    names are the same word on purpose. The amount is integer minor units as a
+    string, the same shape `as_money` emits, so a budget read back out of a
+    session round-trips.
+    """
+    if not budget:
+        return None
+    m = budget.get("max_list_cost") or {}
+    amount = m.get("amount")
+    if amount is None:
+        return None
+    return Decimal(str(amount)) / 100
+
+
+def exceeded(events: list[dict], budget: dict | None,
+             now: datetime | None = None) -> bool:
+    """Has this session already spent its ceiling?
+
+    Checked *before* a request rather than after, so the ceiling is a bound on
+    what we spend and not a report of what we spent. It cannot be exact: the
+    next request's cost is unknown until the provider answers, so a session can
+    finish marginally over. Bounding it exactly would mean predicting cost from
+    a rates table, which ADR-0004 rejects for better reasons than this.
+    """
+    cap = ceiling(budget)
+    return cap is not None and list_cost(events, now) >= cap

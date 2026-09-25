@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     sandbox_id      TEXT,
     status          TEXT        NOT NULL,            -- idle|running|terminated
     usage           JSONB       NOT NULL DEFAULT '{}',
+    budget          JSONB,                               -- {type, max_list_cost:{amount,currency}}
     metadata        JSONB       NOT NULL DEFAULT '{}',
     archived_at     TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -68,3 +69,7 @@ CREATE INDEX IF NOT EXISTS events_type_idx    ON events (session_id, type);
 -- exclusive. Dropped here so an existing database converges with a fresh one.
 ALTER TABLE sessions DROP COLUMN IF EXISTS lease_owner;
 ALTER TABLE sessions DROP COLUMN IF EXISTS lease_expires;
+
+-- Sessions predating the budget ceiling. NULL means unbounded, which is what
+-- they were.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS budget JSONB;

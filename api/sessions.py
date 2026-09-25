@@ -20,8 +20,11 @@ async def create(request: Request):
         if e.get("type") != "user.message":
             return J({"error": f'initial_events: "{e.get("type")}" is not accepted'},
                      status_code=400)
+    bad = _bad_budget(b.get("budget"))
+    if bad:
+        return J({"error": bad}, status_code=400)
     s = sessions.create(agent_id=aid, version=version, overrides=overrides,
-                        title=b.get("title"))
+                        title=b.get("title"), budget=b.get("budget"))
     from . import events as ev
     for e in b.get("initial_events") or []:
         ev.queue_one(s["id"], e)
@@ -53,11 +56,48 @@ async def update(request: Request):
     b = await request.json()
     if sessions.get(sid) is None:
         return J({"error": "not found"}, status_code=404)
+    from store import events as log
     if "title" in b:
         sessions.set_title(sid, b["title"])
-        from store import events as log
         log.append(sid, "session.updated", title=b["title"])
+    if "budget" in b:
+        bad = _bad_budget(b["budget"])
+        if bad:
+            return J({"error": bad}, status_code=400)
+        if sessions.set_budget(sid, b["budget"]) is None:
+            return J({"error": "cannot change the budget of a running session; "
+                               "interrupt it first"}, status_code=409)
+        log.append(sid, "session.updated", budget=b["budget"])
     return J(sessions.get(sid))
+
+
+def _bad_budget(budget) -> str | None:
+    """The reference's shape, validated at the edge.
+
+    An amount is integer minor units as a *string* -- the same shape
+    `cost.as_money` emits, so a budget set from a reported cost round-trips.
+    Accepting a float here would put money in binary floating point, which
+    ADR-0004 exists to avoid.
+    """
+    if budget is None:
+        return None
+    if not isinstance(budget, dict):
+        return "budget must be an object"
+    m = budget.get("max_list_cost")
+    if not isinstance(m, dict) or "amount" not in m:
+        return 'budget needs max_list_cost with an amount, e.g. ' \
+               '{"type":"limit","max_list_cost":{"amount":"2500","currency":"USD"}}'
+    amount = m["amount"]
+    if isinstance(amount, bool) or not isinstance(amount, (str, int)):
+        return "max_list_cost.amount must be an integer number of minor units, as a string"
+    try:
+        if int(amount) < 0:
+            return "max_list_cost.amount cannot be negative"
+    except (TypeError, ValueError):
+        return "max_list_cost.amount must be an integer number of minor units, as a string"
+    if m.get("currency", "USD") != "USD":
+        return "only USD is supported"
+    return None
 
 
 async def archive(request: Request):

@@ -17,15 +17,15 @@ from . import agents, cursor, db, ids
 
 
 def create(*, agent_id: str, version: int | None = None, overrides: dict | None = None,
-           title: str | None = None) -> dict:
+           title: str | None = None, budget: dict | None = None) -> dict:
     snap = agents.resolve(agent_id, version, overrides)
     sid = ids.session()
     db.one("""INSERT INTO sessions (id, title, agent_id, agent_version, agent_overrides,
-                                    agent_snapshot, sandbox_id, status)
-              VALUES (%s, %s, %s, %s, %s, %s, %s, 'idle') RETURNING id""",
+                                    agent_snapshot, sandbox_id, status, budget)
+              VALUES (%s, %s, %s, %s, %s, %s, %s, 'idle', %s) RETURNING id""",
            sid, title, agent_id, snap["version"],
            json.dumps(overrides) if overrides else None, json.dumps(snap),
-           local.provision(sid))
+           local.provision(sid), json.dumps(budget) if budget else None)
     db.one("""INSERT INTO session_threads (id, session_id, parent_thread_id, agent_name,
                                            agent_snapshot, status)
               VALUES (%s, %s, NULL, %s, %s, 'idle') RETURNING id""",
@@ -117,6 +117,14 @@ def set_usage(session_id: str, usage: dict) -> dict:
     the log is the source of truth, so this column is a cache of it."""
     return db.one("UPDATE sessions SET usage = %s WHERE id = %s RETURNING usage",
                   json.dumps(usage), session_id)
+
+
+def set_budget(session_id: str, budget: dict | None) -> dict | None:
+    """Idle only, as the reference requires -- raising a ceiling mid-turn would
+    change the answer to a question the running turn has already asked."""
+    return db.one("""UPDATE sessions SET budget = %s, updated_at = now()
+                     WHERE id = %s AND status <> 'running' RETURNING *""",
+                  json.dumps(budget) if budget else None, session_id)
 
 
 def set_title(session_id: str, title: str) -> None:

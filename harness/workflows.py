@@ -51,7 +51,11 @@ ACTIVITIES = [open_turn, apply_input, call_model, run_tool, reduce_context,
 
 TASK_QUEUE = "sessions"
 
-MAX_STEPS = 8          # a turn that wants more than this is looping
+# A backstop, not a bound. The bound is the budget: a step limit cannot tell a
+# tight error loop from a legitimate twenty-step refactor, which is the same
+# arbitrary-threshold mistake ADR-0007 rejects for wall clocks. This exists only
+# so a session with no budget configured cannot spend forever.
+RUNAWAY_STEPS = 100
 MAX_COMPACTIONS = 2    # compacting twice and still overflowing is not a size problem
 COMPACT_AT = 0.7       # share of the context window that triggers reduction
 
@@ -60,7 +64,8 @@ COMPACT_AT = 0.7       # share of the context window that triggers reduction
 MODEL_RETRY = RetryPolicy(
     initial_interval=timedelta(seconds=1.5), backoff_coefficient=2.0,
     maximum_interval=timedelta(seconds=120), maximum_attempts=3,
-    non_retryable_error_types=["ModelRejected", "ProviderError", "ContextOverflow"])
+    non_retryable_error_types=["ModelRejected", "ProviderError", "ContextOverflow",
+                               "BudgetReached"])
 
 # Tool calls are not idempotent. One attempt, and a failure is answered in the
 # conversation rather than retried behind the agent's back.
@@ -161,7 +166,7 @@ class ThreadTurn:
 
         tokens, compactions, stop = 0, 0, "end_turn"
         try:
-            for n in range(MAX_STEPS):
+            for n in range(RUNAWAY_STEPS):
                 if self._interrupted:
                     # the reference has no interrupt-specific stop reason
                     stop = "end_turn"
@@ -178,6 +183,12 @@ class ThreadTurn:
                         compactions += 1
                         if (await self._reduce(i, f"of-{n}")).tier != "nothing_to_do":
                             continue
+                    if _cause(e) == "BudgetReached":
+                        # a stop reason, not an error: the reference lists
+                        # `budget_reached` beside `end_turn`, so the turn closes
+                        # normally and the session stays resumable
+                        stop = "budget_reached"
+                        break
                     raise
                 tokens = r.input_tokens
                 if not r.tool_use_event_ids:

@@ -1032,3 +1032,41 @@ def test_session_usage_carries_cost_and_runtime(agent):
     assert u["cache_read_input_tokens"] == 4
     assert u["list_cost"]["currency"] == "USD"
     assert "active_seconds" in u
+
+
+def test_a_session_stops_at_its_budget_and_leaves_no_open_calls(agent, monkeypatch):
+    """#3's obligation, and it has to be the workflow rather than the helper:
+    `budget_reached` is a branch in `ThreadTurn`, not in an activity.
+
+    The ceiling is one cent and the first request is charged two, so the second
+    request is the one refused. That ordering is the point -- the check is a
+    bound on what we spend, not a report of what we spent, so the turn must end
+    with the budget crossed exactly once and never twice.
+    """
+    replies = iter([
+        Reply(tool_calls=[{"call_id": "c1", "name": "bash",
+                           "input": {"command": "echo spend"}}],
+              usage={"input_tokens": 9, "output_tokens": 2, "cost": "0.02"}),
+        Reply(text="should never be reached",
+              usage={"input_tokens": 9, "output_tokens": 2, "cost": "0.02"})])
+    monkeypatch.setattr("harness.activities.client.call",
+                        lambda m, d, model=None, **k: next(replies))
+    s = sessions.create(agent_id=agent["id"],
+                        budget={"type": "limit",
+                                "max_list_cost": {"amount": "1", "currency": "USD"}})
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+
+    assert _on_temporal(s["id"], tid) == "budget_reached"
+
+    types = [e["type"] for e in log.read(s["id"])]
+    # exactly one request was paid for: the ceiling stopped the second
+    assert types.count("span.model_request_start") == 1
+    # a stop reason, not an error -- the session is idle and resumable
+    assert types[-1] == "session.status_idle"
+    assert "session.error" not in types
+    assert sessions.get(s["id"])["status"] == "idle"
+    idle = [e for e in log.read(s["id"]) if e["type"] == "session.status_idle"][-1]
+    assert idle["payload"]["stop_reason"] == {"type": "budget_reached"}
+    # the tool the first request asked for was answered before the turn ended
+    assert log.unanswered_tool_uses(s["id"]) == []

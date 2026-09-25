@@ -64,6 +64,12 @@ class ModelRejected(HarnessError):
     Retrying re-fails identically. Terminal, and the user should see why."""
 
 
+class BudgetReached(HarnessError):
+    """The session has spent its ceiling. Not a failure: the reference makes
+    `budget_reached` a stop reason, so a turn that hits it ends normally and the
+    session goes idle, resumable if the ceiling is raised."""
+
+
 class ProviderError(HarnessError):
     """Our account or configuration is broken: bad key, no credits, unknown
     model, no provider meeting our routing constraints. Terminal, and

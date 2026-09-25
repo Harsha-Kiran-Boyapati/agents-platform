@@ -10,7 +10,7 @@ them up without network access.
 ```
 #1  T10  concurrent appends drop events    CLOSED         fixed, ADR-0008
 #2  T1   cap tool output before append     task           ──blocks──▶ #9
-#3  T2   session budget ceiling, USD       task
+#3  T2   session budget ceiling, USD       CLOSED         acceptance step 8
 #4  T3   reconcile cost with the provider  task           live-only
 #5  T4   prove the total order             CLOSED         test now passes
 #6  T7   Idempotency-Key on POST           task

@@ -280,6 +280,12 @@ a `TEXT` column anywhere:
 | `retries_exhausted` | retry status |
 | `budget_reached` | — |
 
+We emit one variant the reference has no equivalent for: **`max_steps_reached`**,
+when `RUNAWAY_STEPS` trips. It is a backstop for a session with no budget
+configured (ADR-0007), not a design limit, and it is deliberately set high
+enough that reaching it means something is wrong. A consumer switching on
+`stop_reason.type` will see a value the reference never sends.
+
 `requires_action.event_ids` is load-bearing for the gate: it is where a
 client finds the `tool_use_id` to answer with. And "resolving fewer than
 all re-emits `session.status_idle` with the remainder," so it is a

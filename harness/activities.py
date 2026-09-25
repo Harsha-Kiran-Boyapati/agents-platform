@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from projections import cost
 from sandbox import local
 from store import events as log
 from store import sessions
@@ -213,6 +214,17 @@ def call_model(i: CallModelInput) -> ModelCallResult:
     s = sessions.get(i.session_id)
     agent = s["agent_snapshot"]
     emit = _emit(i.session_id, i.thread_id)
+
+    # Before the spend, not after. The check lives here rather than in the
+    # workflow because the workflow cannot do I/O, and adding an activity per
+    # step to ask "can we afford it" would cost a round trip to answer a
+    # question the activity about to spend can answer for free. The whole log,
+    # not `read_for_model`: cost is cumulative over the session and compaction
+    # does not un-spend anything.
+    if cost.exceeded(log.read(i.session_id), s.get("budget")):
+        raise client.BudgetReached(
+            f"session has reached its budget of {s['budget']['max_list_cost']}")
+
     # from the last compaction onward: everything before it is folded into the
     # summary anyway, so the read is bounded by the context window rather than
     # by how long the session has been running
