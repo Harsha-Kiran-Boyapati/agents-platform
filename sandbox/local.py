@@ -1,12 +1,10 @@
-"""A local working directory per session. The stand-in for E2B.
+"""Directories on this machine: one per running instance, one per stored handle.
 
-Its storage is a directory, so it is already durable across turns and across
-process restarts -- `pause` has nothing to do. That makes it the *more*
-persistent of the two backends in wall-clock terms, which is the opposite of
-what the name suggests and worth knowing before trusting a local demo to prove
-anything about lifetime.
+A snapshot is a copy of a directory, which is why this backend is the cheap one
+to reason about -- the thing E2B does with a storage layer, it does with `cp -r`.
 
-`shell=True` on the host. Never behind a public URL.
+`shell=True` on the host. Never behind a public URL: see `e2b` for the backend
+that exists because of that sentence.
 """
 from __future__ import annotations
 
@@ -15,32 +13,11 @@ import pathlib
 import shutil
 import subprocess
 import tempfile
+import uuid
 
 ROOT = pathlib.Path(tempfile.gettempdir()) / "platform-sandboxes"
-
-
-MARKER = ".platform-sandbox"
-
-
-def provision(sandbox_id: str) -> str:
-    d = ROOT / sandbox_id
-    d.mkdir(parents=True, exist_ok=True)
-    (d / MARKER).write_text(sandbox_id)
-    return sandbox_id
-
-
-def alive(sandbox_id: str) -> bool:
-    """A sandbox can die independently of the session -- an E2B idle timeout, or
-    /tmp being swept. The marker distinguishes "our box" from an empty directory
-    that mkdir would happily recreate, which is what made the failure silent."""
-    return (ROOT / sandbox_id / MARKER).is_file()
-
-
-def ensure(sandbox_id: str) -> pathlib.Path:
-    d = ROOT / sandbox_id
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
+LIVE = ROOT / "live"            # instances: deleted when a turn ends
+STATE = ROOT / "state"          # handles: what a session actually owns
 
 # An allowlist, not a denylist: a denylist misses whatever secret is added to
 # the environment next. HOME and TMPDIR are overridden to the sandbox, because
@@ -68,8 +45,25 @@ def _env(cwd: pathlib.Path) -> dict:
     return env
 
 
-def execute(sandbox_id: str, command: str, timeout: float = 30.0) -> tuple[str, bool]:
-    cwd = ensure(sandbox_id)
+def start(handle: str | None) -> str:
+    instance = uuid.uuid4().hex[:16]
+    d = LIVE / instance
+    d.parent.mkdir(parents=True, exist_ok=True)
+    src = STATE / handle if handle else None
+    if src and src.is_dir():
+        shutil.copytree(src, d)
+    else:
+        d.mkdir(parents=True, exist_ok=True)
+    return instance
+
+
+def execute(instance: str, command: str, timeout: float = 30.0) -> tuple[str, bool]:
+    # An empty id would resolve to LIVE itself -- the directory holding every
+    # instance -- so a caller that forgot to start one would run commands in the
+    # shared parent and see another turn's files.
+    cwd = LIVE / instance if instance else None
+    if cwd is None or not cwd.is_dir():
+        return (f"sandbox error: instance {instance!r} is not running", True)
     try:
         r = subprocess.run(command, shell=True, cwd=cwd, capture_output=True,
                            text=True, timeout=timeout, env=_env(cwd))
@@ -79,9 +73,17 @@ def execute(sandbox_id: str, command: str, timeout: float = 30.0) -> tuple[str, 
     return (out or f"(exit {r.returncode}, no output)", r.returncode != 0)
 
 
-def pause(sandbox_id: str) -> None:
-    """Nothing to do: a directory is already a durable snapshot."""
+def close(instance: str) -> str | None:
+    src = LIVE / instance
+    if not src.is_dir():
+        return None
+    handle = uuid.uuid4().hex[:16]
+    STATE.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src, STATE / handle)
+    shutil.rmtree(src, ignore_errors=True)
+    return handle
 
 
-def destroy(sandbox_id: str) -> None:
-    shutil.rmtree(ROOT / sandbox_id, ignore_errors=True)
+def discard(handle: str) -> None:
+    if handle:
+        shutil.rmtree(STATE / handle, ignore_errors=True)

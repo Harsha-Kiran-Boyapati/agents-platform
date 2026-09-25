@@ -5,24 +5,17 @@ import this package: the layering is
 
     harness  ->  tools  ->  sandbox
 
-and each arrow is a protocol, not an implementation. Swapping `local` for a
-real provider is one file.
-
-Deliberately absent: volumes, file upload/download, network policy.
+and each arrow is a protocol, not an implementation.
 
 **The state of a sandbox is its filesystem. That is all it is.**
 
-Not an entity with a lifecycle you can observe, and not something a consumer can
-name: `sandbox_id` is a storage key and stays off the wire (ADR-0011). A session
-either still has its files or it does not. The five methods below are how *we*
-manage that state, not a resource we expose.
+So the machine is disposable and the filesystem is not, and the contract says
+which is which in its types. A **handle** names filesystem state and outlives
+any container. An **instance** is a running box, created from a handle and
+thrown away when the turn ends. A session stores a handle, never an instance
+(ADR-0011, ADR-0012).
 
-It follows that the filesystem outlives idle periods and memory does not
-(ADR-0010) -- `pause` at the end of a turn, and the next `execute` resumes from
-the snapshot. Processes are not state worth keeping, because they are not the
-filesystem.
-
-A sandbox belongs to one session and is never shared (ADR-0005).
+Deliberately absent: volumes, file upload/download, network policy.
 """
 from __future__ import annotations
 
@@ -30,59 +23,47 @@ from typing import Protocol
 
 
 class Sandbox(Protocol):
-    """Five operations. `local` implements it as a module, which is why the
+    """Four operations. `local` implements it as a module, which is why the
     conformance check is a test over attribute names rather than a subclass."""
 
-    def provision(self, sandbox_id: str) -> str:
-        """Create the box. Idempotent.
+    def start(self, handle: str | None) -> str:
+        """Begin an instance from stored filesystem state. Returns its id.
 
-        Returns the id everything else takes, which **need not be the one passed
-        in** -- E2B mints its own and the caller's id becomes metadata. The
-        return value is what gets stored in `sessions.sandbox_id`.
+        `None` means no state yet -- the first turn of a session, or one whose
+        handle has gone. Starting fresh is the right answer to both: the
+        conversation is intact and only the files are missing, which is
+        something to tell the agent, not to end a session over.
         """
 
-    def alive(self, sandbox_id: str) -> bool:
-        """True while the box exists -- **running or paused**.
-
-        Paused counts as alive: its filesystem is intact and the next `execute`
-        resumes it. Treating `paused` as dead is what used to terminate a session
-        that had merely idled (ADR-0010).
-
-        Must not have side effects. Asking whether a sandbox is alive must not
-        start it, or every caller pays for a resume in order to decide whether it
-        needs one.
-        """
-
-    def execute(self, sandbox_id: str, command: str,
+    def execute(self, instance: str, command: str,
                 timeout: float = 30.0) -> tuple[str, bool]:
-        """Run a command, resuming the box first if it is paused.
+        """Run a command. Returns (output, is_error) -- the shape
+        `agent.tool_result` carries, with no exit code and no duration, because
+        the reference's tool result carries neither.
 
-        Returns (output, is_error) -- the shape `agent.tool_result` carries, with
-        no exit code and no duration, because the reference's tool result carries
-        neither.
-
-        Never raises. A sandbox that cannot be reached is an `is_error` result
-        the agent can read and react to, exactly like a command that failed.
+        Never raises. An unreachable sandbox is an `is_error` result the agent
+        can read and react to, exactly like a command that failed.
         """
 
-    def pause(self, sandbox_id: str) -> None:
-        """Snapshot the filesystem and release the compute.
+    def close(self, instance: str) -> str | None:
+        """Snapshot the filesystem, discard the machine, return the new handle.
 
-        Called when a turn ends. A session can idle for days and its files must
-        come back, but nobody should pay to keep a machine warm in between --
-        so the filesystem persists and memory does not. Processes are gone on
-        resume; that is the honest thing to tell an agent about a gap in time,
-        and it is what the reference does.
-
-        Idempotent, and a no-op is a valid implementation for a backend whose
-        storage is already durable.
+        One operation because they are one decision: a turn is over, keep what
+        it wrote and stop paying for where it wrote it. Returning `None` means
+        the snapshot failed -- the caller keeps the previous handle rather than
+        losing the session's files to a transient error.
         """
 
-    def destroy(self, sandbox_id: str) -> None:
-        """Remove the box and everything in it. Idempotent."""
+    def discard(self, handle: str) -> None:
+        """Forget stored filesystem state. Idempotent.
+
+        Called when a session is deleted, and on the previous handle each time a
+        new one replaces it -- a snapshot per turn retained forever is a storage
+        leak with extra steps.
+        """
 
 
-REQUIRED = ("provision", "alive", "execute", "pause", "destroy")
+REQUIRED = ("start", "execute", "close", "discard")
 
 ENV_VAR = "PLATFORM_SANDBOX"
 DEFAULT = "local"

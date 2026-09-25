@@ -32,8 +32,8 @@ from temporalio.exceptions import ActivityError
 
 with workflow.unsafe.imports_passed_through():
     from harness import activities as act
-    from harness.activities import (CallModelInput, CloseTurnInput, FailTurnInput,
-                                    ReduceInput, RunToolInput, TurnInput)
+    from harness.activities import (CallModelInput, CloseSandboxInput, CloseTurnInput,
+                                    FailTurnInput, ReduceInput, RunToolInput, TurnInput)
 
 # Registration lives here so activities.py stays SDK-free and unit-testable
 # with nothing but a database.
@@ -42,13 +42,16 @@ apply_input = activity.defn(name="apply_input")(act.apply_input)
 call_model = activity.defn(name="call_model")(act.call_model)
 run_tool = activity.defn(name="run_tool")(act.run_tool)
 gate_status = activity.defn(name="gate_status")(act.gate_status)
+start_sandbox = activity.defn(name="start_sandbox")(act.start_sandbox)
+close_sandbox = activity.defn(name="close_sandbox")(act.close_sandbox)
 reduce_context = activity.defn(name="reduce_context")(act.reduce_context)
 close_dangling = activity.defn(name="close_dangling")(act.close_dangling)
 close_turn = activity.defn(name="close_turn")(act.close_turn)
 fail_turn = activity.defn(name="fail_turn")(act.fail_turn)
 
 ACTIVITIES = [open_turn, apply_input, call_model, run_tool, reduce_context,
-              close_dangling, close_turn, fail_turn, gate_status]
+              close_dangling, close_turn, fail_turn, gate_status,
+              start_sandbox, close_sandbox]
 
 TASK_QUEUE = "sessions"
 
@@ -143,6 +146,7 @@ class ThreadTurn:
     def __init__(self) -> None:
         self._interrupted = False
         self._input_waiting = False
+        self._instance = ""
 
     @workflow.signal
     def input_arrived(self, kind: str) -> None:
@@ -165,14 +169,6 @@ class ThreadTurn:
     @workflow.run
     async def run(self, i: TurnInput) -> str:
         s = await workflow.execute_activity(open_turn, i, **SHORT)
-        if not s.sandbox_alive:
-            # the conversation survived, the files did not. Saying so beats
-            # silently starting an empty box under a history that assumes
-            # otherwise.
-            await workflow.execute_activity(fail_turn, FailTurnInput(
-                i.session_id, i.thread_id, "sandbox_unavailable",
-                "the sandbox is gone; its files are lost"), **SHORT)
-            return "error"
 
         # before anything steps: a step on an unclosed log builds an invalid
         # request and fails in a way that looks like a model error
@@ -182,6 +178,10 @@ class ThreadTurn:
 
         tokens, compactions, stop = 0, 0, "end_turn"
         requires: list[str] = []
+        # The turn's sandbox, started on demand. Held here because workflow state
+        # is the durable kind: an activity cannot remember it, and storing it on
+        # the session would put a machine's id back on a row that owns state.
+        self._instance = ""
         try:
 
             for n in range(RUNAWAY_STEPS):
@@ -199,6 +199,9 @@ class ThreadTurn:
                 if g.answered:
                     # run_tool enforces the decision: approved runs, denied is
                     # answered with the user's own message
+                    if not self._instance:
+                        self._instance = await workflow.execute_activity(
+                            start_sandbox, i, **SHORT)
                     await self._dispatch(i, g.answered)
                     continue
                 if g.awaiting:
@@ -238,8 +241,11 @@ class ThreadTurn:
                 # holding them hostage to a sibling adds nothing.
                 g = await workflow.execute_activity(gate_status, i, **SHORT)
                 held = set(g.awaiting)
-                outcomes = await self._dispatch(
-                    i, [t for t in r.tool_use_event_ids if t not in held])
+                runnable = [t for t in r.tool_use_event_ids if t not in held]
+                if runnable and not self._instance:
+                    self._instance = await workflow.execute_activity(
+                        start_sandbox, i, **SHORT)
+                outcomes = await self._dispatch(i, runnable)
                 if held:
                     requires, stop = g.awaiting, "requires_action"
                     break
@@ -255,11 +261,13 @@ class ThreadTurn:
                 stop = "max_steps_reached"
         except ActivityError as e:
             kind = _cause(e)
+            await self._release(i)
             await workflow.execute_activity(fail_turn, FailTurnInput(
                 i.session_id, i.thread_id, _error_type(kind), _message(e),
                 _retry_status(kind)), **SHORT)
             return "error"
 
+        await self._release(i)
         reason = {"type": stop}
         if stop == "requires_action":
             # the ids are where a client finds what to answer, so they are the
@@ -270,6 +278,16 @@ class ThreadTurn:
             i.session_id, i.thread_id, reason,
             claim_interrupt=self._interrupted), **SHORT)
         return stop
+
+    async def _release(self, i: TurnInput):
+        """Snapshot and throw the machine away. Runs on every exit from the
+        loop, including the failing one -- a turn that errored still wrote
+        files, and abandoning the container would lose them and keep billing."""
+        if not self._instance:
+            return
+        instance, self._instance = self._instance, ""
+        await workflow.execute_activity(
+            close_sandbox, CloseSandboxInput(i.session_id, instance), **REPAIR)
 
     async def _dispatch(self, i: TurnInput, tool_use_ids: list[str]):
         """Run tools in parallel, paired by id in the log.
@@ -282,7 +300,8 @@ class ThreadTurn:
             return []
         return await asyncio.gather(*[
             workflow.execute_activity(
-                run_tool, RunToolInput(i.session_id, i.thread_id, t), **TOOL)
+                run_tool, RunToolInput(i.session_id, i.thread_id, t, self._instance),
+                **TOOL)
             for t in tool_use_ids], return_exceptions=True)
 
     async def _reduce(self, i: TurnInput, tag: str):

@@ -16,10 +16,9 @@ from sandbox import local                                  # noqa: E402
 
 @pytest.fixture
 def box():
-    sid = "test-env-scrub"
-    local.provision(sid)
-    yield sid
-    local.destroy(sid)
+    instance = local.start(None)
+    yield instance
+    local.discard(local.close(instance))
 
 
 def test_a_tool_cannot_read_the_provider_key(box, monkeypatch):
@@ -43,7 +42,7 @@ def test_home_does_not_point_at_the_real_home(box):
     ~/.bashrc` would defeat the scrub entirely."""
     out, _ = local.execute(box, "echo $HOME")
     assert os.path.expanduser("~") not in out
-    assert box in out
+    assert box in out      # the instance's own directory
 
 
 def test_a_command_needing_path_still_works(box):

@@ -16,9 +16,9 @@ class Bash:
               "properties": {"command": {"type": "string", "description": "the command"}},
               "required": ["command"]}
 
-    def __init__(self, sandbox_id: str):
-        self.sandbox_id = sandbox_id
+    def __init__(self, instance: str):
+        self.instance = instance
 
     def run(self, command: str) -> ToolResult:
-        text, err = sandbox.backend().execute(self.sandbox_id, command)
+        text, err = sandbox.backend().execute(self.instance, command)
         return ToolResult(text, is_error=err)

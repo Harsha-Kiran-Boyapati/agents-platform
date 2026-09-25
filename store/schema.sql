@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     agent_version   INTEGER     NOT NULL,
     agent_overrides JSONB,
     agent_snapshot  JSONB       NOT NULL,
-    sandbox_id      TEXT,
+    fs_snapshot     TEXT,                                -- filesystem state, not a machine
     status          TEXT        NOT NULL,            -- idle|running|terminated
     usage           JSONB       NOT NULL DEFAULT '{}',
     budget          JSONB,                               -- {type, max_list_cost:{amount,currency}}
@@ -84,3 +84,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS events_request_key
 
 -- The gate. Versions predating it permit everything, which is what they did.
 ALTER TABLE agent_versions ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '{}';
+
+-- ADR-0012: a session owns filesystem state, not a container. Old values were
+-- instance ids, which are not handles, so they are dropped rather than renamed.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS fs_snapshot TEXT;
+ALTER TABLE sessions DROP COLUMN IF EXISTS sandbox_id;

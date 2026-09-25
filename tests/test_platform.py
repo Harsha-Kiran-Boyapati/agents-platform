@@ -65,13 +65,9 @@ def run(session_id, model_call, max_steps=8):
     orig, client_mod.call = client_mod.call, model_call
     tid = sessions.primary_thread(session_id)["id"]
     i = act.TurnInput(session_id, tid)
-    stop, compactions = "end_turn", 0
+    stop, compactions, instance = "end_turn", 0, None
     try:
         snap = act.open_turn(i)
-        if not snap.sandbox_alive:
-            act.fail_turn(act.FailTurnInput(session_id, tid, "sandbox_unavailable",
-                                            "the sandbox is gone"))
-            return "error"
         act.close_dangling(i)
         applied = act.apply_input(i)
         interrupted = applied.interrupted
@@ -102,10 +98,14 @@ def run(session_id, model_call, max_steps=8):
             if not r.tool_use_event_ids:
                 stop = r.stop_reason
                 break
+            if instance is None:
+                instance = act.start_sandbox(i)
             for t in r.tool_use_event_ids:
-                act.run_tool(act.RunToolInput(session_id, tid, t))
+                act.run_tool(act.RunToolInput(session_id, tid, t, instance))
         else:
             stop = "max_steps_reached"
+        if instance:
+            act.close_sandbox(act.CloseSandboxInput(session_id, instance))
         act.close_turn(act.CloseTurnInput(session_id, tid, {"type": stop},
                                           claim_interrupt=interrupted))
         return "end_turn" if interrupted else stop
@@ -286,17 +286,32 @@ def test_non_retryable_model_error_is_terminal(agent):
     assert err["payload"]["error"]["retry_status"]["type"] == "terminal"
 
 
-def test_vanished_sandbox_terminates_rather_than_starting_an_empty_one(agent):
-    """The conversation survives, the files do not. Saying so beats silently
-    running on an empty box under a history that assumes otherwise."""
+def test_a_lost_filesystem_starts_fresh_rather_than_ending_the_session(agent):
+    """This used to terminate the session with `sandbox_unavailable`. It cannot
+    any more, and that is the point of ADR-0012: there is no long-lived box to
+    be found dead, only a handle that may no longer resolve.
+
+    The conversation is intact and the files are gone, which is something to
+    tell the agent -- not to end a session over."""
     from sandbox import local
     s = sessions.create(agent_id=agent["id"])
-    local.destroy(s["sandbox_id"])
+    # a session that worked once, whose stored state has since been discarded
+    instance = local.start(None)
+    local.execute(instance, "echo old > note.txt")
+    handle = local.close(instance)
+    sessions.set_snapshot(s["id"], handle)
+    local.discard(handle)
+
     log.queue(s["id"], "user.message", content=[{"type": "text", "text": "x"}])
-    assert run(s["id"], lambda *a, **k: Reply(text="never")) == "error"
-    err = [e for e in log.read(s["id"]) if e["type"] == "session.error"][-1]
-    assert err["payload"]["error"]["type"] == "sandbox_unavailable"
-    assert sessions.get(s["id"])["status"] == "terminated"
+    m = stub(Reply(tool_calls=[{"call_id": "c1", "name": "bash",
+                                "input": {"command": "cat note.txt"}}]),
+             Reply(text="the file is gone"))
+    assert run(s["id"], m) == "end_turn"
+    assert sessions.get(s["id"])["status"] == "idle"
+    assert "session.error" not in [e["type"] for e in log.read(s["id"])]
+    # the tool ran, in an empty box, and told the agent so
+    out = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"][0]
+    assert out["payload"]["is_error"] is True
 
 
 
@@ -728,16 +743,17 @@ def test_run_tool_never_runs_the_command_twice(agent):
     from harness import activities as act
     s = sessions.create(agent_id=agent["id"])
     i = _turn(s)
+    inst = act.start_sandbox(i)
     use = log.append(s["id"], "agent.tool_use", name="bash",
                      input={"command": "echo hello >> counted.txt"}, call_id="c1")
-    a = act.run_tool(act.RunToolInput(s["id"], i.thread_id, use["id"]))
-    b = act.run_tool(act.RunToolInput(s["id"], i.thread_id, use["id"]))
+    a = act.run_tool(act.RunToolInput(s["id"], i.thread_id, use["id"], inst))
+    b = act.run_tool(act.RunToolInput(s["id"], i.thread_id, use["id"], inst))
     assert a == b
     results = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"]
     assert len(results) == 1
     read = act.run_tool(act.RunToolInput(s["id"], i.thread_id, log.append(
         s["id"], "agent.tool_use", name="bash",
-        input={"command": "cat counted.txt"}, call_id="c2")["id"]))
+        input={"command": "cat counted.txt"}, call_id="c2")["id"], inst))
     text = [e for e in log.read(s["id"]) if e["type"] == "agent.tool_result"][-1]
     assert text["payload"]["content"][0]["text"].count("hello") == 1
     assert read.is_error is False
@@ -784,7 +800,6 @@ def test_the_activities_compose_into_a_turn(agent, monkeypatch):
     i = _turn(s)
 
     snap = act.open_turn(i)
-    assert snap.sandbox_alive
     act.close_dangling(i)
     act.apply_input(i)
     stop = "end_turn"
@@ -1367,5 +1382,7 @@ def test_a_session_never_carries_a_sandbox_id_on_the_wire(client, agent):
                                            json={"title": "t"}).json()
     assert all("sandbox_id" not in r for r in client.get("/v1/sessions").json()["data"])
     assert "sandbox_id" not in client.post(f"/v1/sessions/{sid}/archive").json()
-    # the column is untouched: this is a wire decision, not a storage one
-    assert sessions.get(sid)["sandbox_id"]
+    # nor the handle that replaced it: what a session owns is filesystem state,
+    # and its name is as much our business as a machine's was
+    assert "fs_snapshot" not in client.get(f"/v1/sessions/{sid}").json()
+    assert "fs_snapshot" in sessions.get(sid)      # the column is there

@@ -11,7 +11,10 @@ from harness.tools import Registry, ToolRegistry, ToolResult  # noqa: F401
 from .bash import Bash
 
 
-def registry_for(session: dict) -> Registry:
-    """The tools a session runs with. One place, so adding a tool is one line
-    and the harness signature never changes."""
-    return Registry([Bash(session["sandbox_id"] or session["id"])])
+def registry_for(instance: str) -> Registry:
+    """The tools that run against one sandbox instance.
+
+    An instance, not a session: the machine lives for a turn and the session
+    owns only the filesystem state it leaves behind (ADR-0012).
+    """
+    return Registry([Bash(instance)])

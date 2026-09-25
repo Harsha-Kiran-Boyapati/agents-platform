@@ -1,27 +1,21 @@
 """E2B: a real sandbox, so a tool's side effects land off this machine.
 
-Swaps in for `local` wholesale. The module-level functions are the contract in
-`sandbox/__init__.py` and nothing above `tools/` knows which one is loaded.
+An instance lives for one turn. At the end of it the filesystem is snapshotted
+and the container thrown away, and the next turn creates a new one seeded from
+that snapshot. Measured: create 0.6s, snapshot 1.0s, create-from-snapshot 0.8s,
+against turns that take seconds of model latency.
 
-Why this exists: `local` runs `shell=True` on the host, so behind a public URL
-anyone who can send a message gets the model to run shell as the application
-user. Scrubbing the environment (which `local` now does) removes the trivial
-path and not the real one. This removes the real one.
-
-The id we return is E2B's, stored in `sessions.sandbox_id`, and everything after
-provisioning reconnects by it. A sandbox therefore survives a worker dying, which
-is the same property the event log has and for the same reason: the state is not
-in the process.
+Nothing survives a turn except the filesystem, which is the whole point: there
+is no long-lived box to leak, to expire, or to be found dead at the start of a
+turn. A session owns a snapshot, not a machine.
 """
 from __future__ import annotations
 
 import os
 
-# The ceiling on a turn, not on a session. A session's files survive idling
-# because the box is PAUSED at the end of each turn, not because this is long --
-# so this only has to outlast the work, and an abandoned running box stops
-# costing money quickly.
-IDLE_TIMEOUT_SECONDS = int(os.environ.get("E2B_SANDBOX_TIMEOUT", "900"))
+# The ceiling on one turn's work, not on a session. A session's files survive
+# between turns as a snapshot, so this only has to outlast the longest turn.
+TURN_TIMEOUT_SECONDS = int(os.environ.get("E2B_SANDBOX_TIMEOUT", "900"))
 MARKER = "PLATFORM_SANDBOX"
 
 
@@ -32,71 +26,27 @@ def _Sandbox():
     return Sandbox
 
 
-def provision(sandbox_id: str) -> str:
-    """Create a sandbox for a session. Returns E2B's id, not the one passed in.
+def start(handle: str | None) -> str:
+    """A fresh container, seeded from the session's snapshot when it has one.
 
-    The caller's id goes into metadata so an orphan can be traced back to the
-    session that leaked it, which is the only way to tell one abandoned sandbox
-    from another when a bill arrives.
+    A handle that no longer resolves starts an empty box rather than raising.
+    The conversation is intact and only the files are missing; that is something
+    to tell the agent, not to end a session over.
     """
-    sb = _Sandbox().create(timeout=IDLE_TIMEOUT_SECONDS,
-                           metadata={MARKER: "1", "session": sandbox_id})
-    return sb.sandbox_id
+    S = _Sandbox()
+    meta = {MARKER: "1"}
+    if handle:
+        try:
+            return S.create(template=handle, timeout=TURN_TIMEOUT_SECONDS,
+                            metadata=meta).sandbox_id
+        except Exception:
+            pass
+    return S.create(timeout=TURN_TIMEOUT_SECONDS, metadata=meta).sandbox_id
 
 
-def alive(sandbox_id: str) -> bool:
-    """True while the sandbox exists, running or paused.
-
-    `get_info`, not `connect().is_running()`. Connecting to a paused sandbox
-    **resumes it**, so asking whether a box is alive used to wake it -- every
-    turn paid a resume before deciding whether it needed one. `get_info` reads
-    the state and leaves it alone.
-
-    A paused sandbox is alive. Its filesystem is intact and the next `execute`
-    resumes it; treating `paused` as dead is what would terminate a session that
-    simply idled.
-    """
-    if not sandbox_id:
-        return False
+def execute(instance: str, command: str, timeout: float = 30.0) -> tuple[str, bool]:
     try:
-        state = getattr(_Sandbox().get_info(sandbox_id), "state", None)
-        return str(getattr(state, "value", state)).lower() in ("running", "paused")
-    except Exception:
-        return False        # SandboxNotFoundException, or no network
-
-
-def pause(sandbox_id: str) -> None:
-    """Snapshot the filesystem and release the compute.
-
-    `keep_memory=False`: the filesystem comes back, processes do not. That is
-    the honest description of a gap in time, and it is what makes an
-    indefinitely resumable session affordable -- a paused sandbox costs storage,
-    a running one costs a machine.
-
-    Measured at ~0.5s to pause and ~0.3s to resume, which is cheap enough to do
-    at the end of every turn rather than on a timer.
-
-    Best effort. Failing to pause costs money and loses nothing, so it must
-    never fail a turn that has otherwise succeeded.
-    """
-    if not sandbox_id:
-        return
-    try:
-        _Sandbox().connect(sandbox_id).pause(keep_memory=False)
-    except Exception:
-        pass
-
-
-def execute(sandbox_id: str, command: str, timeout: float = 30.0) -> tuple[str, bool]:
-    """Run a command. Returns (output, is_error), the shape `agent.tool_result`
-    carries -- no exit code and no duration, because the reference's tool result
-    carries neither.
-
-    Reconnecting extends the sandbox's life, so a session that keeps working keeps
-    its files without anything having to renew them on a timer.
-    """
-    try:
-        sb = _Sandbox().connect(sandbox_id, timeout=IDLE_TIMEOUT_SECONDS)
+        sb = _Sandbox().connect(instance)
         r = sb.commands.run(command, timeout=int(timeout))
     except Exception as e:
         # a failure to reach the sandbox is a tool error, not a crash: the agent
@@ -106,8 +56,26 @@ def execute(sandbox_id: str, command: str, timeout: float = 30.0) -> tuple[str, 
     return (out or f"(exit {r.exit_code}, no output)", r.exit_code != 0)
 
 
-def destroy(sandbox_id: str) -> None:
+def close(instance: str) -> str | None:
+    """Snapshot, then kill. `None` if the snapshot failed, so the caller keeps
+    the previous handle rather than losing a session's files to a bad minute."""
+    handle = None
     try:
-        _Sandbox().connect(sandbox_id).kill()
+        sb = _Sandbox().connect(instance)
+        handle = sb.create_snapshot().snapshot_id
+    except Exception:
+        pass
+    try:
+        _Sandbox().connect(instance).kill()
     except Exception:
         pass        # already gone is the outcome we wanted
+    return handle
+
+
+def discard(handle: str) -> None:
+    if not handle:
+        return
+    try:
+        _Sandbox().delete_snapshot(handle)
+    except Exception:
+        pass

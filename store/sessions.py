@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 
-import sandbox
 
 from . import agents, cursor, db, ids
 
@@ -20,12 +19,16 @@ def create(*, agent_id: str, version: int | None = None, overrides: dict | None 
            title: str | None = None, budget: dict | None = None) -> dict:
     snap = agents.resolve(agent_id, version, overrides)
     sid = ids.session()
+    # No sandbox is provisioned here. A session that never runs a tool never
+    # needs one, and one that does gets it at the moment of the first tool call
+    # -- which also means creating a session costs nothing and cannot fail
+    # because a sandbox provider is having a bad minute.
     db.one("""INSERT INTO sessions (id, title, agent_id, agent_version, agent_overrides,
-                                    agent_snapshot, sandbox_id, status, budget)
-              VALUES (%s, %s, %s, %s, %s, %s, %s, 'idle', %s) RETURNING id""",
+                                    agent_snapshot, status, budget)
+              VALUES (%s, %s, %s, %s, %s, %s, 'idle', %s) RETURNING id""",
            sid, title, agent_id, snap["version"],
            json.dumps(overrides) if overrides else None, json.dumps(snap),
-           sandbox.backend().provision(sid), json.dumps(budget) if budget else None)
+           json.dumps(budget) if budget else None)
     db.one("""INSERT INTO session_threads (id, session_id, parent_thread_id, agent_name,
                                            agent_snapshot, status)
               VALUES (%s, %s, NULL, %s, %s, 'idle') RETURNING id""",
@@ -117,6 +120,17 @@ def set_usage(session_id: str, usage: dict) -> dict:
     the log is the source of truth, so this column is a cache of it."""
     return db.one("UPDATE sessions SET usage = %s WHERE id = %s RETURNING usage",
                   json.dumps(usage), session_id)
+
+
+def set_snapshot(session_id: str, handle: str | None) -> str | None:
+    """Point the session at new filesystem state, returning the handle it
+    replaced so the caller can discard it. Keeping every turn's snapshot would
+    be a storage leak with extra steps."""
+    row = db.one("""UPDATE sessions SET fs_snapshot = %s, updated_at = now()
+                    WHERE id = %s
+                    RETURNING (SELECT fs_snapshot FROM sessions WHERE id = %s) AS prior""",
+                 handle, session_id, session_id)
+    return (row or {}).get("prior")
 
 
 def set_budget(session_id: str, budget: dict | None) -> dict | None:

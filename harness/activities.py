@@ -43,7 +43,6 @@ class TurnInput:
 class SessionSnapshot:
     agent: dict
     context_window: int
-    sandbox_alive: bool
     budget: dict | None = None
 
 
@@ -69,6 +68,7 @@ class RunToolInput:
     session_id: str
     thread_id: str
     tool_use_event_id: str
+    instance: str = ""      # the sandbox this turn is using; "" only in tests
 
 
 @dataclass
@@ -94,6 +94,12 @@ class ReductionResult:
 class InputApplied:
     applied: int
     interrupted: bool
+
+
+@dataclass
+class CloseSandboxInput:
+    session_id: str
+    instance: str
 
 
 @dataclass
@@ -167,8 +173,7 @@ def open_turn(i: TurnInput) -> SessionSnapshot:
         raise KeyError(i.session_id)
     thread = sessions.thread(i.thread_id)
     agent = thread["agent_snapshot"] if thread else s["agent_snapshot"]
-    alive = not s["sandbox_id"] or sandbox.backend().alive(s["sandbox_id"])
-    if alive and (thread is None or thread["status"] != "running"):
+    if thread is None or thread["status"] != "running":
         emit = _emit(i.session_id, i.thread_id)
         # the session bracket wraps the thread bracket, and belongs to whichever
         # thread arrives first -- a session is running while ANY thread is
@@ -178,7 +183,7 @@ def open_turn(i: TurnInput) -> SessionSnapshot:
         emit("session.thread_status_running", agent_name=agent["name"],
              session_thread_id=i.thread_id)
     return SessionSnapshot(agent=agent, context_window=compact.window_for(agent),
-                           sandbox_alive=alive, budget=s.get("budget"))
+                           budget=s.get("budget"))
 
 
 def apply_input(i: TurnInput) -> InputApplied:
@@ -248,7 +253,7 @@ def call_model(i: CallModelInput) -> ModelCallResult:
     start = emit("span.model_request_start", idempotency_key=i.idempotency_key)
     msgs = _messages(agent, events)
     try:
-        reply = client.call(msgs, registry_for(s).definitions(),
+        reply = client.call(msgs, registry_for("").definitions(),
                             model=agent["model"]["id"])
     except client.ContextOverflow as e:
         emit("span.model_request_end", is_error=True,
@@ -336,6 +341,33 @@ def _request_bytes(messages: list[dict]) -> int:
     return len(json.dumps(messages, default=str).encode("utf-8"))
 
 
+def start_sandbox(i: TurnInput) -> str:
+    """Begin a sandbox for this turn, seeded from the session's filesystem state.
+
+    Called lazily, before the first tool of a turn: a turn that only talks never
+    provisions anything. Idempotent per turn by virtue of the workflow holding
+    the id it returns -- a Temporal retry of this activity would create a second
+    box, which is why the workflow calls it once and passes the result down.
+    """
+    s = sessions.get(i.session_id)
+    return sandbox.backend().start((s or {}).get("fs_snapshot"))
+
+
+def close_sandbox(i: "CloseSandboxInput") -> str | None:
+    """Snapshot the filesystem, throw the machine away, and repoint the session.
+
+    The previous handle is discarded only after the new one is stored, so a
+    crash in between leaks a snapshot rather than losing a session's files.
+    """
+    handle = sandbox.backend().close(i.instance)
+    if handle is None:
+        return None                       # snapshot failed; keep what we had
+    prior = sessions.set_snapshot(i.session_id, handle)
+    if prior and prior != handle:
+        sandbox.backend().discard(prior)
+    return handle
+
+
 def run_tool(i: RunToolInput) -> ToolOutcome:
     """Execute one tool and answer its `agent.tool_use`.
 
@@ -365,7 +397,7 @@ def run_tool(i: RunToolInput) -> ToolOutcome:
             raise client.NotConfirmed(f"{i.tool_use_event_id} is still awaiting confirmation")
         if answer.get("result") != "approve":
             return _refuse(i, p, answer.get("deny_message") or "denied by the user")
-    res = registry_for(s).run(p["name"], p.get("input") or {})
+    res = registry_for(i.instance).run(p["name"], p.get("input") or {})
     # one chokepoint, so every tool is bounded rather than each tool bounding
     # itself -- and it happens before the append, which is the whole point
     text, original = tools_mod.cap(res.text)
@@ -432,21 +464,17 @@ def close_dangling(i: TurnInput) -> int:
 
 
 def close_turn(i: CloseTurnInput) -> Usage:
-    """End the turn: pause the sandbox, thread idle, usage, session idle.
+    """End the turn: thread idle, usage, session idle.
+
+    The sandbox is not this activity's business. `close_sandbox` runs first,
+    from the workflow, because the workflow is what knows whether a sandbox was
+    ever started -- a turn that only talked has none to close.
 
     `claim_interrupt` marks a queued `user.interrupt` processed first. Marking
     it is what places it in the log in order, and its position is what tells a
     reader which turn it ended.
     """
     emit = _emit(i.session_id, i.thread_id)
-
-    # Before the idle events, so a reader seeing `status_idle` can assume the
-    # filesystem is already snapshotted. Best effort by contract: failing to
-    # pause costs money and loses nothing, and must not fail a turn that
-    # otherwise succeeded.
-    s = sessions.get(i.session_id)
-    if s and s["sandbox_id"]:
-        sandbox.backend().pause(s["sandbox_id"])
 
     if i.claim_interrupt:
         q = log.pending(i.session_id)

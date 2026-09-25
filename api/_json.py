@@ -18,7 +18,7 @@ class J(JSONResponse):
 # endpoint accepts one, so a consumer can do nothing with it, and which id a
 # backend minted is our business. The reference exposes no sandbox at all --
 # what it exposes is `resources`, the things mounted INTO a session.
-INTERNAL = ("sandbox_id",)
+INTERNAL = ("sandbox_id", "fs_snapshot")
 
 
 def session_json(s: dict) -> dict:
