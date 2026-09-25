@@ -1,7 +1,12 @@
-"""A local working directory per session. P1's stand-in for E2B.
+"""A local working directory per session. The stand-in for E2B.
 
-No volumes, deliberately: the directory dies with the session, exactly as a
-plain sandbox does. Swapping in E2B replaces this file and nothing else.
+Its storage is a directory, so it is already durable across turns and across
+process restarts -- `pause` has nothing to do. That makes it the *more*
+persistent of the two backends in wall-clock terms, which is the opposite of
+what the name suggests and worth knowing before trusting a local demo to prove
+anything about lifetime.
+
+`shell=True` on the host. Never behind a public URL.
 """
 from __future__ import annotations
 
@@ -72,6 +77,10 @@ def execute(sandbox_id: str, command: str, timeout: float = 30.0) -> tuple[str, 
         return (f"timed out after {timeout}s", True)
     out = (r.stdout + r.stderr).strip()
     return (out or f"(exit {r.returncode}, no output)", r.returncode != 0)
+
+
+def pause(sandbox_id: str) -> None:
+    """Nothing to do: a directory is already a durable snapshot."""
 
 
 def destroy(sandbox_id: str) -> None:

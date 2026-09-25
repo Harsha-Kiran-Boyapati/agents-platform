@@ -432,13 +432,22 @@ def close_dangling(i: TurnInput) -> int:
 
 
 def close_turn(i: CloseTurnInput) -> Usage:
-    """End the turn: thread idle, usage, session idle.
+    """End the turn: pause the sandbox, thread idle, usage, session idle.
 
     `claim_interrupt` marks a queued `user.interrupt` processed first. Marking
     it is what places it in the log in order, and its position is what tells a
     reader which turn it ended.
     """
     emit = _emit(i.session_id, i.thread_id)
+
+    # Before the idle events, so a reader seeing `status_idle` can assume the
+    # filesystem is already snapshotted. Best effort by contract: failing to
+    # pause costs money and loses nothing, and must not fail a turn that
+    # otherwise succeeded.
+    s = sessions.get(i.session_id)
+    if s and s["sandbox_id"]:
+        sandbox.backend().pause(s["sandbox_id"])
+
     if i.claim_interrupt:
         q = log.pending(i.session_id)
         if q and q[0]["type"] == "user.interrupt":

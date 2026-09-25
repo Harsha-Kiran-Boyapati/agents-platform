@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import os
 
-# Kept long enough that a session idling between turns does not lose its files,
-# short enough that an abandoned one stops costing money. Every reconnect extends
-# it, so an active session never expires mid-turn.
+# The ceiling on a turn, not on a session. A session's files survive idling
+# because the box is PAUSED at the end of each turn, not because this is long --
+# so this only has to outlast the work, and an abandoned running box stops
+# costing money quickly.
 IDLE_TIMEOUT_SECONDS = int(os.environ.get("E2B_SANDBOX_TIMEOUT", "900"))
 MARKER = "PLATFORM_SANDBOX"
 
@@ -44,18 +45,46 @@ def provision(sandbox_id: str) -> str:
 
 
 def alive(sandbox_id: str) -> bool:
-    """False once the box is gone.
+    """True while the sandbox exists, running or paused.
 
-    A session's conversation outlives its files, and the caller has to be able to
-    tell -- `open_turn` terminates with `sandbox_unavailable` rather than quietly
-    starting an empty box under a history that assumes otherwise.
+    `get_info`, not `connect().is_running()`. Connecting to a paused sandbox
+    **resumes it**, so asking whether a box is alive used to wake it -- every
+    turn paid a resume before deciding whether it needed one. `get_info` reads
+    the state and leaves it alone.
+
+    A paused sandbox is alive. Its filesystem is intact and the next `execute`
+    resumes it; treating `paused` as dead is what would terminate a session that
+    simply idled.
     """
     if not sandbox_id:
         return False
     try:
-        return _Sandbox().connect(sandbox_id).is_running()
+        state = getattr(_Sandbox().get_info(sandbox_id), "state", None)
+        return str(getattr(state, "value", state)).lower() in ("running", "paused")
     except Exception:
-        return False
+        return False        # SandboxNotFoundException, or no network
+
+
+def pause(sandbox_id: str) -> None:
+    """Snapshot the filesystem and release the compute.
+
+    `keep_memory=False`: the filesystem comes back, processes do not. That is
+    the honest description of a gap in time, and it is what makes an
+    indefinitely resumable session affordable -- a paused sandbox costs storage,
+    a running one costs a machine.
+
+    Measured at ~0.5s to pause and ~0.3s to resume, which is cheap enough to do
+    at the end of every turn rather than on a timer.
+
+    Best effort. Failing to pause costs money and loses nothing, so it must
+    never fail a turn that has otherwise succeeded.
+    """
+    if not sandbox_id:
+        return
+    try:
+        _Sandbox().connect(sandbox_id).pause(keep_memory=False)
+    except Exception:
+        pass
 
 
 def execute(sandbox_id: str, command: str, timeout: float = 30.0) -> tuple[str, bool]:

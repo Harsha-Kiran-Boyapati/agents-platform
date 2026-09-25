@@ -8,9 +8,12 @@ import this package: the layering is
 and each arrow is a protocol, not an implementation. Swapping `local` for a
 real provider is one file.
 
-Deliberately absent: volumes, file upload/download, network policy. A sandbox
-dies with its session, which is the price of the no-volumes decision and is
-stated in docs/RUNTIME.md rather than discovered.
+Deliberately absent: volumes, file upload/download, network policy.
+
+**Lifetime.** A sandbox belongs to one session and is never shared (ADR-0005).
+Its *filesystem* outlives idle periods; its *memory and processes* do not. That
+split is the whole contract: `pause` at the end of a turn, and the next `execute`
+resumes from the snapshot.
 """
 from __future__ import annotations
 
@@ -35,11 +38,24 @@ class Sandbox(Protocol):
         `agent.tool_result` carries, with no exit code and no duration,
         because the reference's tool result carries neither."""
 
+    def pause(self, sandbox_id: str) -> None:
+        """Snapshot the filesystem and release the compute.
+
+        Called when a turn ends. A session can idle for days and its files must
+        come back, but nobody should pay to keep a machine warm in between --
+        so the filesystem persists and memory does not. Processes are gone on
+        resume; that is the honest thing to tell an agent about a gap in time,
+        and it is what the reference does.
+
+        Idempotent, and a no-op is a valid implementation for a backend whose
+        storage is already durable.
+        """
+
     def destroy(self, sandbox_id: str) -> None:
-        """Remove the box and everything in it."""
+        """Remove the box and everything in it. Idempotent."""
 
 
-REQUIRED = ("provision", "alive", "execute", "destroy")
+REQUIRED = ("provision", "alive", "execute", "pause", "destroy")
 
 ENV_VAR = "PLATFORM_SANDBOX"
 DEFAULT = "local"

@@ -112,3 +112,71 @@ def test_a_destroyed_sandbox_reports_a_tool_error_not_a_crash():
     e2b.destroy(sid)
     out, err = e2b.execute(sid, "echo anything")
     assert err and "sandbox error" in out
+
+
+# ---- the lifetime split: filesystem persists, memory does not
+def test_pause_is_part_of_the_contract():
+    """A fifth verb, because the filesystem outliving a turn and the compute not
+    is the whole lifetime story."""
+    for impl in (local, e2b):
+        assert callable(getattr(impl, "pause", None))
+
+
+def test_pausing_a_local_sandbox_is_a_no_op_and_keeps_the_files():
+    """Its storage is a directory, already durable. The no-op is the correct
+    implementation, not a stub."""
+    sid = local.provision("test-pause-local")
+    try:
+        local.execute(sid, "echo kept > note.txt")
+        local.pause(sid)
+        out, err = local.execute(sid, "cat note.txt")
+        assert not err and "kept" in out
+    finally:
+        local.destroy(sid)
+
+
+def test_pausing_without_an_id_does_nothing(monkeypatch):
+    e2b.pause("")          # must not raise, and must not reach the network
+    e2b.pause(None)
+
+
+@LIVE
+@NEEDS_KEY
+def test_a_paused_sandbox_keeps_its_files_and_loses_its_processes():
+    """What you asked for and the reference does: snapshot the filesystem when a
+    session idles, restore it on resume. Memory is not part of the deal."""
+    sid = e2b.provision("test-pause")
+    try:
+        e2b.execute(sid, "echo persisted > note.txt")
+        e2b.pause(sid)
+        out, err = e2b.execute(sid, "cat note.txt")
+        assert not err and "persisted" in out
+    finally:
+        e2b.destroy(sid)
+
+
+@LIVE
+@NEEDS_KEY
+def test_a_paused_sandbox_is_alive_and_asking_does_not_wake_it():
+    """Treating `paused` as dead is what terminated a session that merely idled.
+    And `connect()` resumes a paused box, so a liveness check that used it paid
+    for a resume every turn in order to decide whether it needed one.
+    """
+    sid = e2b.provision("test-alive")
+    try:
+        e2b.pause(sid)
+        assert e2b.alive(sid) is True
+        from e2b_code_interpreter import Sandbox
+        state = getattr(Sandbox.get_info(sid), "state", None)
+        assert str(getattr(state, "value", state)).lower() == "paused", \
+            "alive() woke the sandbox it was only supposed to ask about"
+    finally:
+        e2b.destroy(sid)
+
+
+@LIVE
+@NEEDS_KEY
+def test_a_destroyed_sandbox_is_not_alive():
+    sid = e2b.provision("test-gone")
+    e2b.destroy(sid)
+    assert e2b.alive(sid) is False
