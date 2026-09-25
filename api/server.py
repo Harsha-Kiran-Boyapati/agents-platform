@@ -3,6 +3,7 @@ import contextlib
 import pathlib
 
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
@@ -19,7 +20,7 @@ class NoCacheStatic(StaticFiles):
 
 from store import db
 
-from . import agents, events, sessions
+from . import agents, auth, events, sessions
 
 _ROOT = pathlib.Path(__file__).parent.parent
 _UI = _ROOT / "ui" / "dist"
@@ -75,7 +76,13 @@ async def lifespan(app):
     steps.
     """
     db.setup()
+    if auth.configured_token() is None:
+        # louder than a comment: an unauthenticated /v1 is the difference between
+        # a dev server and an open tap on the provider account
+        print(f"[auth] {auth.ENV_VAR} is unset -- /v1 is OPEN. Fine locally, "
+              f"never behind a public URL.", flush=True)
     yield
 
 
-app = Starlette(routes=routes, lifespan=lifespan)
+app = Starlette(routes=routes, lifespan=lifespan,
+                middleware=[Middleware(auth.BearerToken)])
