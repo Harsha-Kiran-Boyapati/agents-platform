@@ -37,6 +37,12 @@ Reserved and deliberately unused. Upstream it is reusable sandbox
 configuration; we have one template, so there is nothing to vary. See
 `docs/adr/0005`.
 
+**Eval**:
+Reserved and deliberately unused. If it ever exists here it is a feature
+*consumers* use to test the agents they build, not machinery we use to test the
+platform — that is what the test suite and `ACCEPTANCE.md` are for. Deferred
+because grading only ever reads the log, so nothing decided now forecloses it.
+
 ### Time and activity
 
 **Turn**:
