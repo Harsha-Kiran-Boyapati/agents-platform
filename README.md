@@ -52,10 +52,16 @@ api` is the unambiguous way in.
 
 | value | |
 |---|---|
-| `local` (default) | a directory on this machine. `shell=True` on the host, so **never behind a public URL** — it is remote code execution as the application user |
+| `local` (default) | a directory on this machine, confined by [Anthropic's Sandbox Runtime](https://www.npmjs.com/package/@anthropic-ai/sandbox-runtime) when installed: `npm i -g @anthropic-ai/sandbox-runtime`. Reads and writes are restricted to the instance and the network is closed. **Without `srt` it is `shell=True` on the host** — never behind a public URL |
 | `e2b` | a real sandbox off this machine. Needs `E2B_API_KEY` |
 
-The default is `local` rather than whichever credential is in the environment, so
+`PLATFORM_SANDBOX_HOSTS` is a comma-separated allowlist for `local`, empty by
+default — `srt` refuses a `*` pattern outright, so there is no unrestricted mode.
+`PLATFORM_SANDBOX_ROOT` moves the sandbox root, which defaults to
+`/tmp/agents-platform`: it has to be short, because `srt` opens a Unix socket
+under it and macOS's real temp root alone exceeds the ~104-byte path limit.
+
+The default backend is `local` rather than whichever credential is in the environment, so
 a machine with an E2B key does not silently start billing. An unrecognised value
 is refused at startup rather than falling back — `PLATFORM_SANDBOX=E2B` typed
 wrong must not quietly run shell on the host.
