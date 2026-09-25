@@ -100,6 +100,26 @@ Owner is a worktree: `be` = `agents-platform` (backend), `fe` =
   `api/events.py`, `projections/`
 - **owner** — be
 
+## T10 — Concurrent appends must not drop events
+
+- **why** — found by T4 on 2026-09-25, and it is the most serious open bug.
+  `_NEXT` reads `max(processed_at)` inline; under `autocommit=True` two
+  concurrent appends read the same max, compute the same `+1µs`, and
+  `UNIQUE (session_id, processed_at)` rejects the loser. `append()` raises and
+  the event is lost. Measured: **~0.5% loss at 16 threads x 50 appends**, in
+  five trials out of five. Ordering was correct in every trial -- it is
+  availability that fails, not the order.
+- **the decision to make** — (a) bounded retry on `UniqueViolation`, which
+  keeps the design as-is but can cascade under heavy contention;
+  (b) `pg_advisory_xact_lock(hashtext(session_id))` so appends to one session
+  serialise, deterministic but needs an explicit transaction since the pool is
+  autocommit; (c) reintroduce a per-session sequence, which is the `seq` column
+  that was deliberately removed.
+- **done when** — `test_concurrent_appends_never_collide` at 16 x 50, five
+  consecutive runs, loses nothing and stays ordered.
+- **touches** — `store/events.py`, `store/db.py` if (b)
+- **owner** — be
+
 ## T9 — Consolidate the docs, 12 files to 7
 
 - **why** — settled 2026-09-25. 3168 lines of docs against 2714 of Python, and
