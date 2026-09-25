@@ -176,7 +176,7 @@ def apply_input(i: TurnInput) -> InputApplied:
     """Mark queued input processed, stopping at a `user.interrupt`.
 
     Applying everything up front was a bug: it consumed the interrupt before
-    the loop could observe it, so the follow-up message merged into the period
+    the loop could observe it, so the follow-up message merged into the turn
     it was meant to end. The interrupt stays queued until the turn closes --
     its position in the log is the disambiguation.
     """
@@ -336,11 +336,11 @@ def close_dangling(i: TurnInput) -> int:
 
 
 def close_turn(i: CloseTurnInput) -> Usage:
-    """End the period: thread idle, usage, session idle.
+    """End the turn: thread idle, usage, session idle.
 
     `claim_interrupt` marks a queued `user.interrupt` processed first. Marking
     it is what places it in the log in order, and its position is what tells a
-    reader which period it ended.
+    reader which turn it ended.
     """
     emit = _emit(i.session_id, i.thread_id)
     if i.claim_interrupt:

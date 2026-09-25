@@ -51,7 +51,7 @@ def stub(*replies):
 
 
 def run(session_id, model_call, max_steps=8):
-    """Drive one period through the activities, in the order the workflow does.
+    """Drive one turn through the activities, in the order the workflow does.
 
     Not the workflow itself -- that runs against a real server in
     test_a_turn_runs_end_to_end_on_temporal. This is what lets the projection,
@@ -59,8 +59,8 @@ def run(session_id, model_call, max_steps=8):
     """
     import uuid
     from harness import client as client_mod
-    # a fresh prefix per period, standing in for Temporal's run_id: without it
-    # the second period replays the first period's answers from their keys
+    # a fresh prefix per turn, standing in for Temporal's run_id: without it
+    # the second turn replays the first turn's answers from their keys
     run_id = uuid.uuid4().hex[:8]
     orig, client_mod.call = client_mod.call, model_call
     tid = sessions.primary_thread(session_id)["id"]
@@ -856,7 +856,7 @@ def test_the_span_end_points_back_at_its_start(agent, monkeypatch):
 
 # ---- end to end on a real Temporal server (time-skipping test environment)
 def _on_temporal(session_id, thread_id, before=None):
-    """Run one period as the workflow, against a real server."""
+    """Run one turn as the workflow, against a real server."""
     import asyncio
     import concurrent.futures
     from temporalio.testing import WorkflowEnvironment

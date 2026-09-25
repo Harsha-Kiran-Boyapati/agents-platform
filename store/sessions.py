@@ -1,7 +1,7 @@
 """Sessions: the run, and its threads.
 
 Exclusivity is not this module's job: `workflow_id = thread_id` in Temporal
-runs at most one period per thread, so a crashed worker is the cluster's
+runs at most one turn per thread, so a crashed worker is the cluster's
 problem rather than a column's. The conditional UPDATE here guards the
 session's derived status -- one statement, so a status transition is atomic
 without a lock.

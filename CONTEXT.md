@@ -39,20 +39,23 @@ configuration; we have one template, so there is nothing to vary. See
 
 ### Time and activity
 
-**Period**:
-The stretch of one thread's activity, from going running to going idle. A
-period is what a worker drives and what an interrupt ends.
-_Avoid_: **turn**, run, activation, exchange
-
 **Turn**:
-Does not exist. There is no user-turn/assistant-turn pairing that events can
-be grouped by and no `turn_id`, which is why the transcript groups by speaker
-with gap dividers instead. A steerable agent has periods, not turns.
+The stretch of one thread's activity, from going running to going idle. A turn
+is what a worker drives, what an interrupt ends, and what `ThreadTurn` is named
+after.
+_Avoid_: period, run, activation, exchange
+
+**Turn id**:
+Does not exist, and this is the distinction that matters. A turn has no
+identity: there is no `turn_id`, and events cannot be grouped into turns, which
+is why the transcript groups by speaker with gap dividers instead. The concept
+is fine; the handle is what a steerable agent cannot have, because a turn's
+boundaries move as the user interrupts and redirects.
 
 **Step**:
-One model request plus the tool calls that request asks for. A period is one
-or more steps.
-_Avoid_: turn, iteration, cycle
+One model request plus the tool calls that request asks for. A turn is one or
+more steps.
+_Avoid_: iteration, cycle
 
 ### The log
 

@@ -6,10 +6,10 @@ loop could move here at all: after `step()` became one model request, what was
 left of `drive()` was already pure control flow.
 
 `workflow_id = thread_id`: Temporal runs at most one workflow per id, so "one
-period per thread at a time" is a property of the id and nothing here has to
+turn per thread at a time" is a property of the id and nothing here has to
 claim, fence or reclaim anything.
 
-The unit is a *thread's* period, not a session's, because a session's threads
+The unit is a *thread's* turn, not a session's, because a session's threads
 run concurrently and independently -- verified against a live multiagent
 session where the coordinator sat idle for two seconds while its child worked,
 then woke when the child reported back. A session is `running` while any thread
@@ -51,7 +51,7 @@ ACTIVITIES = [open_turn, apply_input, call_model, run_tool, reduce_context,
 
 TASK_QUEUE = "sessions"
 
-MAX_STEPS = 8          # a period that wants more than this is looping
+MAX_STEPS = 8          # a turn that wants more than this is looping
 MAX_COMPACTIONS = 2    # compacting twice and still overflowing is not a size problem
 COMPACT_AT = 0.7       # share of the context window that triggers reduction
 
@@ -116,7 +116,7 @@ def _error_type(kind: str) -> str:
 @dataclass
 @workflow.defn
 class ThreadTurn:
-    """One period on one thread: running until the model stops asking for
+    """One turn on one thread: running until the model stops asking for
     tools, the user interrupts, or the budget runs out."""
 
     def __init__(self) -> None:

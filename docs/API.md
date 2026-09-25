@@ -262,9 +262,11 @@ So there is no `seq` column. An earlier draft had one, per-thread, plus a
 second per-session counter for NULL-thread events, plus a scope-dependent
 sort. All of it was reimplementing what `processed_at` already does.
 
-There is no `turn_id` either, because **there is no turn** — two
-`user.message` events can fall inside one `running…idle` period, and a
-period can contain zero model requests (`FINDINGS.md` §1).
+There is no `turn_id` either. A turn is real — it is the `running…idle`
+stretch — but it has no **identity** worth handing out, and the evidence is
+about its boundaries: two `user.message` events can fall inside one turn, and
+a turn can contain zero model requests (`FINDINGS.md` §1). Nothing can be
+grouped by it, so nothing needs to name it.
 
 ### `stop_reason` is an object### `stop_reason` is an object, not a string
 

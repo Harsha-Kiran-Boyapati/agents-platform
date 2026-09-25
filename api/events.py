@@ -23,7 +23,7 @@ KIND = {"user.interrupt": "interrupt", "user.tool_confirmation": "confirmation"}
 async def spawn_turn(session_id: str, kinds: list[str] | None = None) -> bool:
     """Ring the doorbell, after the events are already durable.
 
-    Signal-with-start, so there is no window between "is a period running?" and
+    Signal-with-start, so there is no window between "is a turn running?" and
     "start one" -- the race that used to leave a message arriving mid-turn
     queued until some later POST happened to notice it.
     """

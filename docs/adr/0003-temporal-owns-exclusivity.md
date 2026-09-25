@@ -1,6 +1,6 @@
-# Temporal owns a period's exclusivity
+# Temporal owns a turn's exclusivity
 
-A period is a Temporal workflow keyed `workflow_id = thread_id`. That key is
+A turn is a Temporal workflow keyed `workflow_id = thread_id`. That key is
 what guarantees one thread is driven from one place at a time, and it is also
 what makes a worker's death survivable: the workflow outlives the process, so
 recovery is Temporal resuming it rather than anything in this codebase noticing.

@@ -1,6 +1,6 @@
 """The Temporal worker, and the one call the API makes to start work.
 
-`workflow_id = thread_id` means Temporal runs at most one period per thread, so
+`workflow_id = thread_id` means Temporal runs at most one turn per thread, so
 exclusivity is a property of the id rather than anything this process tracks. A
 worker that dies loses nothing: the workflow's history is in the cluster and
 another worker picks it up.
@@ -46,7 +46,7 @@ async def client() -> Client:
 async def dispatch(session_id: str, thread_id: str, kind: str = "message") -> bool:
     """Ring the doorbell.
 
-    Signal-with-start: one call that either delivers to the period already
+    Signal-with-start: one call that either delivers to the turn already
     running or starts one and delivers the signal. There is no window between
     "is something running?" and "start it", which is the race that used to
     strand a message arriving mid-turn.
@@ -73,8 +73,8 @@ async def dispatch(session_id: str, thread_id: str, kind: str = "message") -> bo
 
 
 async def terminate(thread_id: str, reason: str = "session archived") -> None:
-    """Archive and delete need the period to stop. Best effort: a session with
-    no running period is the normal case."""
+    """Archive and delete need the turn to stop. Best effort: a session with
+    no running turn is the normal case."""
     try:
         c = await client()
         await c.get_workflow_handle(thread_id).terminate(reason)

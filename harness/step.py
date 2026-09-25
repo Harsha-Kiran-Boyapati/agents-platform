@@ -37,7 +37,7 @@ def step(*, agent: dict, events: list[dict], tools: ToolRegistry,
     """Advance by one model request. Returns a stop reason.
 
     `tool_use` means the model asked for tools, they ran, and the caller may
-    step again. Anything else ends the period.
+    step again. Anything else ends the turn.
 
     Raises `client.HarnessError`: the caller decides whether that is a retry,
     a compaction, or the end of the session.

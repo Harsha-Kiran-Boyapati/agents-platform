@@ -68,10 +68,10 @@ routes = [
 async def lifespan(app):
     """Sets up the schema, and deliberately starts nothing else.
 
-    There is no background sweeper: a period is a Temporal workflow, so a dead
+    There is no background sweeper: a turn is a Temporal workflow, so a dead
     worker is the cluster's problem -- the history survives and another worker
     resumes it. Closing dangling tool calls, which would otherwise need
-    sweeping, is the `close_dangling` activity every period runs before it
+    sweeping, is the `close_dangling` activity every turn runs before it
     steps.
     """
     db.setup()
