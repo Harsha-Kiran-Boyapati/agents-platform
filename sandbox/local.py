@@ -5,6 +5,7 @@ plain sandbox does. Swapping in E2B replaces this file and nothing else.
 """
 from __future__ import annotations
 
+import os
 import pathlib
 import shutil
 import subprocess
@@ -36,11 +37,37 @@ def ensure(sandbox_id: str) -> pathlib.Path:
     return d
 
 
+# An allowlist, not a denylist: a denylist misses whatever secret is added to
+# the environment next. HOME and TMPDIR are overridden to the sandbox, because
+# the real HOME holds a shell profile with our provider keys in it.
+INHERITED = ("PATH", "LANG", "LC_ALL", "TZ")
+FALLBACK_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+
+def _env(cwd: pathlib.Path) -> dict:
+    """The environment a tool command may see.
+
+    Without this, `subprocess.run` inherits `os.environ` and any command the
+    model runs can read `OPENROUTER_API_KEY` with `printenv`. That is not a
+    deployment concern -- it is true running locally.
+
+    **This is mitigation, not isolation.** It removes the trivial path; it does
+    not stop a command reading a secret by absolute path from the host
+    filesystem, because the process still runs on the host. Only a real sandbox
+    fixes that, which is why this file exists to be replaced.
+    """
+    env = {k: os.environ[k] for k in INHERITED if k in os.environ}
+    env.setdefault("PATH", FALLBACK_PATH)
+    env["HOME"] = str(cwd)
+    env["TMPDIR"] = str(cwd)
+    return env
+
+
 def execute(sandbox_id: str, command: str, timeout: float = 30.0) -> tuple[str, bool]:
     cwd = ensure(sandbox_id)
     try:
         r = subprocess.run(command, shell=True, cwd=cwd, capture_output=True,
-                           text=True, timeout=timeout)
+                           text=True, timeout=timeout, env=_env(cwd))
     except subprocess.TimeoutExpired:
         return (f"timed out after {timeout}s", True)
     out = (r.stdout + r.stderr).strip()
