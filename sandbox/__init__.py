@@ -21,22 +21,40 @@ from typing import Protocol
 
 
 class Sandbox(Protocol):
-    """Four operations. `local` implements it as a module, which is why the
+    """Five operations. `local` implements it as a module, which is why the
     conformance check is a test over attribute names rather than a subclass."""
 
     def provision(self, sandbox_id: str) -> str:
-        """Create the box. Returns its id. Idempotent."""
+        """Create the box. Idempotent.
+
+        Returns the id everything else takes, which **need not be the one passed
+        in** -- E2B mints its own and the caller's id becomes metadata. The
+        return value is what gets stored in `sessions.sandbox_id`.
+        """
 
     def alive(self, sandbox_id: str) -> bool:
-        """False once the box is gone -- an idle timeout, a swept /tmp. The
-        session's conversation can outlive its files, and callers must be able
-        to tell."""
+        """True while the box exists -- **running or paused**.
+
+        Paused counts as alive: its filesystem is intact and the next `execute`
+        resumes it. Treating `paused` as dead is what used to terminate a session
+        that had merely idled (ADR-0010).
+
+        Must not have side effects. Asking whether a sandbox is alive must not
+        start it, or every caller pays for a resume in order to decide whether it
+        needs one.
+        """
 
     def execute(self, sandbox_id: str, command: str,
                 timeout: float = 30.0) -> tuple[str, bool]:
-        """Run a command. Returns (output, is_error) -- the shape
-        `agent.tool_result` carries, with no exit code and no duration,
-        because the reference's tool result carries neither."""
+        """Run a command, resuming the box first if it is paused.
+
+        Returns (output, is_error) -- the shape `agent.tool_result` carries, with
+        no exit code and no duration, because the reference's tool result carries
+        neither.
+
+        Never raises. A sandbox that cannot be reached is an `is_error` result
+        the agent can read and react to, exactly like a command that failed.
+        """
 
     def pause(self, sandbox_id: str) -> None:
         """Snapshot the filesystem and release the compute.
