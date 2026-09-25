@@ -6,6 +6,19 @@ closing an acceptance step or holding an invariant that one depends on.
 Five fields, always. **Done when** names a test, not a feeling — a task without
 one is how "the gate" stayed *next* for three days.
 
+**Blocking edges**, which the first draft of this file was missing:
+
+```
+T10 (concurrent appends)  ──blocks──▶  T8 (the gate, threads in a session)
+T1  (cap tool output)     ──blocks──▶  T5 (unfixable overflow)
+T2  (budget ceiling)      ──blocks──▶  acceptance step 8
+T3, T4, T7, T9, T11       ── no blockers, can start now
+```
+
+T10 → T8 is the one that matters: multiagent means concurrent writers in one
+session, so building the gate on an append path that drops 0.5% of events
+would bake the defect in.
+
 Owner is a worktree: `be` = `agents-platform` (backend), `fe` =
 `agents-platform-fe`. One database, in `be`.
 
@@ -118,6 +131,26 @@ Owner is a worktree: `be` = `agents-platform` (backend), `fe` =
 - **done when** — `test_concurrent_appends_never_collide` at 16 x 50, five
   consecutive runs, loses nothing and stays ordered.
 - **touches** — `store/events.py`, `store/db.py` if (b)
+- **owner** — be
+
+## T11 — Rename `ThreadTurn`, or decide `turn` is the word
+
+- **why** — `CONTEXT.md` resolves a live conflict: `period` (8 sites) and
+  `turn` (13 sites) name the same thing, while `docs/API.md:265` asserts
+  "there is no turn". The glossary's reading is that these are two concepts
+  sharing one English word — a **period** is an activation, a **turn** is the
+  user/assistant pairing that does not exist and has no id. Under that reading
+  `class ThreadTurn` is misnamed.
+- **the catch** — this is not a free rename. `@workflow.defn` registers the
+  class name as the workflow *type* with the Temporal server, and
+  `harness/workflows.py:98` already keeps an old class around because
+  `ApplicationError.type` carries it. So it is a wide refactor with a
+  workflow-versioning implication, sequenced expand-contract, not a sed.
+- **done when** — either the rename lands with in-flight workflows still
+  resolvable, or `CONTEXT.md` is amended to make `turn` the canonical word and
+  `docs/API.md:265` is reworded to say what it actually means.
+- **touches** — `harness/workflows.py`, `harness/worker.py`, `CONTEXT.md`,
+  `docs/API.md`
 - **owner** — be
 
 ## T9 — Consolidate the docs, 12 files to 7
