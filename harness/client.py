@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
@@ -223,3 +224,29 @@ def call(messages: list[dict], tools: list[dict], model: str = DEFAULT_MODEL,
                  model=data.get("model") or model,
                  provider=data.get("provider") or "",
                  generation_id=data.get("id") or "")
+
+
+GENERATION_URL = "https://openrouter.ai/api/v1/generation"
+
+
+def generation(generation_id: str, timeout: float = 20.0) -> dict | None:
+    """What the provider says it charged for one request.
+
+    The authority for reconciliation. Our own number is recorded at emit time
+    from the same response, so this is not re-deriving it -- it is asking the
+    party that sends the invoice whether the log agrees with their ledger.
+
+    None when the id is unknown, which is a real finding rather than an error:
+    a charge we recorded against a generation the provider has never heard of
+    is the exact discrepancy this exists to surface.
+    """
+    req = urllib.request.Request(
+        f"{GENERATION_URL}?id={urllib.parse.quote(generation_id)}",
+        headers={"Authorization": f"Bearer {api_key()}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return (json.loads(r.read()) or {}).get("data")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise

@@ -19,7 +19,7 @@ two phases that were "next" for three days stayed unbuilt.
 | 4 | force a **compaction**; the agent still knows the original task | context reduction | ✅ |
 | 5 | **kill the worker mid-tool-call**; the session completes and the command ran **once** | durability | ✅ |
 | 6 | the **UI transcript** reads correctly, in order, interruption visible | the read path | ✅ |
-| 7 | **cost** is non-zero and every charge carries a provider `generation_id` | billing is honest | ⚠️ partly |
+| 7 | **cost** is non-zero and every charge carries a provider `generation_id` | billing is honest | ✅ |
 | 8 | a **budget ceiling** stops a runaway before it spends past it | the ceiling | ✅ |
 
 ## Why these eight and not others
@@ -50,5 +50,10 @@ Two variants, split on **speed and repeatability** rather than cost:
   number and `generation_id` reconcile. Marked `@pytest.mark.live`, skipped
   without a key, run deliberately.
 
-`scripts/acceptance.py` runs the live variant as one script, so "does it work"
-has a single answer rather than an interpretation.
+`pytest -m live` runs the live variant. As of 2026-09-25 **all eight steps
+pass** — the stubbed seven on every run, and step 7 against OpenRouter's own
+ledger, where a real request's cost reconciled to `6.68e-05` on both sides.
+
+Their ledger is eventually consistent, six to ten seconds behind the response,
+so the live check polls rather than sleeping. A fixed wait against an eventually
+consistent ledger is flaky by construction.

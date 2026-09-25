@@ -115,3 +115,55 @@ def exceeded(events: list[dict], budget: dict | None,
     """
     cap = ceiling(budget)
     return cap is not None and list_cost(events, now) >= cap
+
+
+def charges(events: list[dict]) -> list[dict]:
+    """Every model request we recorded a cost for, with the provider's handle."""
+    out = []
+    for e in events:
+        if e["type"] != "span.model_request_end":
+            continue
+        p = e["payload"] or {}
+        c = (p.get("model_usage") or {}).get("cost")
+        if c is None:
+            continue
+        out.append({"event_id": e["id"], "generation_id": p.get("generation_id") or "",
+                    "cost": Decimal(str(c)), "model": p.get("model") or ""})
+    return out
+
+
+def reconcile(events: list[dict], fetch) -> dict:
+    """Check our sum against the provider's ledger, one generation at a time.
+
+    `fetch` is injected so this stays pure and testable without the network --
+    the same reason `model_call` is injected into the loop. A test that reaches
+    OpenRouter to prove arithmetic is testing OpenRouter's mood.
+
+    Three outcomes, and they are different problems. `unattributed` is a charge
+    with no generation id: we paid and cannot prove to whom. `missing` is an id
+    the provider has never heard of, which means our log records a request they
+    have no record of. `mismatched` is both sides knowing the request and
+    disagreeing on the price, which is the one worth waking someone for.
+    """
+    ours = charges(events)
+    report = {"checked": 0, "ours": Decimal(0), "theirs": Decimal(0),
+              "unattributed": [], "missing": [], "mismatched": []}
+    for c in ours:
+        report["ours"] += c["cost"]
+        if not c["generation_id"]:
+            report["unattributed"].append(c["event_id"])
+            continue
+        theirs = fetch(c["generation_id"])
+        if theirs is None:
+            report["missing"].append(c["generation_id"])
+            continue
+        report["checked"] += 1
+        amount = Decimal(str(theirs.get("total_cost", 0)))
+        report["theirs"] += amount
+        if amount != c["cost"]:
+            report["mismatched"].append(
+                {"generation_id": c["generation_id"], "ours": str(c["cost"]),
+                 "theirs": str(amount)})
+    report["agrees"] = not (report["unattributed"] or report["missing"]
+                            or report["mismatched"])
+    return report
