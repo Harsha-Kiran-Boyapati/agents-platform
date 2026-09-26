@@ -274,10 +274,39 @@ property of a mount rather than a new mechanism:
 | transport | copy-in, sync-out | mount through |
 | examples | memory stores | datasets, weights, shared corpora |
 
-**Cadence.** Syncing at turn close is the cheap start, since the instance dies
-then anyway. Note which way this pushes the decision below: instance-per-turn
-bounds the divergence window at one turn, where a session-lived instance can hold
-a stale working copy for an hour. Shared memory is an argument *for* C.
+**Cadence is asymmetric: pull at turn boundaries, push on every write.** Not an
+inconsistency -- reads and writes want opposite things. A mid-turn pull changes
+files under the agent, so something read at step 3 differs at step 7 with no way
+for it to know; reads want a stable snapshot for the length of a turn. Writes want
+the opposite, for three reasons:
+
+- *Durability.* A push at turn close loses the turn's memory if the instance dies,
+  the worker restarts, or the turn errors. The instance is deliberately
+  untrustworthy, so holding writes there until close stores them in the one place
+  we said not to trust.
+- *Conflicts become answerable.* A 409 at turn close has nobody to tell. A 409 at
+  write time is a tool error the agent reads and reacts to within the same turn,
+  which is already the house style (`docs/RUNTIME.md`). The conflict becomes the
+  model's problem while the model still exists.
+- *The trail matches what happened.* Batching squashes "wrote, rewrote, deleted"
+  into one `modified` version, destroying the history the version chain exists for.
+
+**What triggers a push**, given that nobody announces a write: the agent writes to
+a plain directory with ordinary tools. A mediating memory tool gets routed around
+by bash, and a watcher process inside the sandbox needs network and a credential in
+there -- the posture problem argued against above. The harness already mediates
+every tool call, though, and a write can only happen during one. So reconcile from
+the worker after each tool call that could have written: granularity of a tool call
+rather than a turn, no credential inside the box, no new tool to bypass, and the 409
+folds into that tool's result. Cheap in the common case -- stat against the
+manifest, hash only what changed in mtime or size, push only that, usually nothing.
+
+A memory write that lands before a failing turn **stands**. Agent side effects were
+never transactional with the turn, exactly as for a tool that sent an email.
+
+Instance lifetime still matters for the pull: instance-per-turn bounds a stale
+working copy at one turn, where a session-lived instance can hold one for an hour.
+Shared memory is an argument *for* C.
 
 **The diff is the intended protocol, not our workaround.** `content_size_bytes`
 and `content_sha256` are populated on every read "regardless of `view`", stated to
