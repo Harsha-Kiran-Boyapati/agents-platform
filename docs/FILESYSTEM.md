@@ -81,11 +81,13 @@ rule 1 above because it is not durable there, it is supplied.
 In the contract this is one concept where we were heading for five:
 
 ```
-Mount = (store, path, mode, sole_copy, exclusive, merge)
+Mount = (store, path, mode, sole_copy, exclusive, merge, transport)
 ```
 
 `sole_copy and exclusive` drives the snapshot. `merge == bytes` decides
-mount-alone versus mount-plus-tool. `start(handle)` and `close(instance)` need no new shape: a
+mount-alone versus mount-plus-tool. `transport` is copy-in for small mutable
+audited text and mount-through for large immutable blobs, derived rather than
+configured -- see below. `start(handle)` and `close(instance)` need no new shape: a
 handle stops meaning "a filesystem image" and starts meaning **the set of
 sole-copy stores**.
 
@@ -225,6 +227,52 @@ cannot see another session's write until its next pull, so anything needing that
 must go through the API rather than the mount. The mitigations are structural and
 the platform hands us both: `read_only` for shared reference material, and separate
 stores or disjoint path prefixes so concurrent writers touch different documents.
+
+### Why not mount a network filesystem instead
+
+A shared filesystem -- EFS, NFS, anything mounted into every sandbox at once --
+would delete the syncer, the manifest and the rename trap in one move. It is the
+obvious idea and it is wrong for memory, for one disqualifying reason and three
+supporting ones.
+
+**It cannot mediate a write.** The store owes an immutable attributed version per
+mutation, retention, and redaction. None of that is implementable behind
+`write(2)`: no hook, no actor, no before-image. Mount it and the API has to be
+built anyway, over a storage engine that silently permits every mutation the API
+exists to record. The invariant then degrades from enforced to hoped-for -- and it
+is not decorative, it is the documented answer to the prompt-injection warning: a
+poisoned memory is recoverable *because* the write passed through something that
+kept the old version and named the writer.
+
+**It inverts the security posture.** With copy-in the sandbox needs no credential
+and no network for memory at all; the worker fetches and places files, and the
+agent touches plain local ones. With a shared mount the sandbox must hold a
+credential to the shared authority, so a compromised agent writes directly into
+every other session's memory, with no version chain to recover from because
+nothing mediated the write. Multi-tenancy compounds it: a filesystem per store
+does not scale, so isolation would rest on mount options and uids inside a box
+where the agent may be root. Copy-in gets isolation free -- the other tenants'
+bytes are not there.
+
+**It is slower for the access pattern that matters.** There is no search API, so
+search is `grep` over the mount: thousands of small reads, free from page cache and
+pathological over NFS. A store caps at 10,000 x 100 kB, so one bulk fetch wins, and
+instance-per-turn would otherwise pay mount setup every turn through a sandbox whose
+network is a per-host allow-list.
+
+**POSIX offers worse conflicts than CAS.** Interleaved partial writes, a truncate
+landing under another session's read, no usable mandatory locking. A 409 is better
+than a lock here: a legible, document-granular error a syncer or an agent can react
+to, rather than silent interleaving.
+
+For large, immutable, read-only data -- a dataset, weights, a shared corpus -- the
+conclusion reverses, and copy-in is the absurd option. So this is a derived
+property of a mount rather than a new mechanism:
+
+| | small, mutable, audited, text | large, immutable, read-only |
+|---|---|---|
+| transport | copy-in, sync-out | mount through |
+| examples | memory stores | datasets, weights, shared corpora |
 
 **Cadence.** Syncing at turn close is the cheap start, since the instance dies
 then anyway. Note which way this pushes the decision below: instance-per-turn
