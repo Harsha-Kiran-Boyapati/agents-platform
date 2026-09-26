@@ -119,9 +119,46 @@ without it:
 - *Deletion.* Local absence is ambiguous -- never had it, or deleted it? Only the
   base separates them, and a fresh-but-incomplete copy without one deletes the
   store.
-- *Conflict.* Same document changed on both sides is last-write-wins, which the
-  immutable version chain makes survivable rather than merely lossy: the
-  clobbered version is still there to read.
+- *Conflict.* The store takes a `content_sha256` precondition, and the base
+  manifest is where that sha comes from -- so the syncer gets optimistic
+  concurrency for free and a concurrent edit to the same document fails the
+  precondition instead of silently clobbering it.
+
+### What may be done to a memory file
+
+The agent has no memory verb: reads and writes are ordinary file tools appearing
+as ordinary `agent.tool_use` / `agent.tool_result`, gated only by the mount mode.
+So we do not choose what it attempts, only what a write *means* when it syncs --
+and the store can represent exactly four mutations:
+
+| filesystem act | store mutation |
+|---|---|
+| read | none |
+| create a file | create document |
+| overwrite or edit in place | replace document, under a `content_sha256` precondition |
+| `rm` | delete document |
+| `mv` | delete + create; version continuity is broken |
+
+Everything else maps onto nothing and is refused at sync:
+
+- **symlinks and hardlinks** -- one document at two paths, or a link pointing out
+  of the mount, which is a read primitive as much as a sync bug
+- **mode bits, ownership, xattrs** -- a text document collection is not a
+  filesystem
+- **FIFOs, sockets, device nodes**
+- **binary or non-UTF-8 content** -- accept it and the store stops being the thing
+  it is modelled as
+- **over the limits** -- 100 kB per document, 10,000 per store
+- **empty directories** -- no document, no entry. `mkdir` and nothing else leaves
+  nothing behind. Worth stating because it looks like data loss and is not.
+
+A refusal has to reach the agent or the tool lied: it said `ok` and the truth
+arrives never. We cannot intercept a write inside the sandbox, so validation
+happens at sync and the rejection is written to the log, landing in the next
+turn's context -- "`notes/big.md` was not saved: 1.4 MB exceeds the 100 kB limit".
+The alternative, a mediating memory tool that validates each write up front, is
+rejected: it diverges from the reference, and an agent holding bash routes around
+it in one line.
 
 **Cadence.** Syncing at turn close is the cheap start, since the instance dies
 then anyway. Note which way this pushes the decision below: instance-per-turn
