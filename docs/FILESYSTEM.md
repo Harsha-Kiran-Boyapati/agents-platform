@@ -183,6 +183,49 @@ The alternative, a mediating memory tool that validates each write up front, is
 rejected: it diverges from the reference, and an agent holding bash routes around
 it in one line.
 
+### Keeping one store in sync across sessions
+
+There is no distributed sync protocol. There is a single authoritative store and
+one polling client per sandbox, and convergence is eventual with per-document CAS.
+Everything awkward below follows from that.
+
+The syncer holds a **base manifest** -- `(path, mem_id, sha256, memory_version_id)`
+per memory -- from its last reconcile. `list(view=basic)` refreshes the remote side
+without fetching content, and the three sides make the diff decidable:
+
+| base | remote | local | action |
+|---|---|---|---|
+| = | changed | unchanged | overwrite the local file |
+| = | unchanged | changed | `PATCH {content, precondition: base sha}` |
+| = | changed | changed | **conflict; the server offers no merge** |
+| present | gone | unchanged | delete the local file |
+| present | unchanged | gone | `DELETE` the memory |
+| absent | new | -- | create the local file |
+| absent | -- | new | `POST {path, content}` |
+
+`memory_version_id` is the head pointer to compare against: versions carry no
+`is_latest` flag, so it is the only field that says the remote moved.
+
+**Order.** Pull-then-push clobbers local edits and push-then-pull invites 409s, so
+issue the table above as one op set and then pull again for whatever returned 409
+-- "re-read the memory and retry against the fresh state". The converging 200 makes
+the loop safe to repeat.
+
+**The rename trap.** The first-class rename lives in the store, not in the working
+copy. A syncer that sees only paths and bytes reads an `mv` as a delete plus a
+create, discarding the lineage the API just offered. Using it means inferring
+intent: a path that disappeared plus a path that appeared with the same sha is one
+`PATCH {path}`. This is the only place the inode model must be reconstructed on our
+side, and it is easy to miss because the naive syncer still appears to work.
+
+**What is not offered: locking, leases, or merge.** Two sessions told to update the
+same summary will race, and the loser's content survives only in the version chain.
+A mount being a copy also means no read-your-writes across sessions -- an agent
+cannot see another session's write until its next pull, so anything needing that
+must go through the API rather than the mount. The mitigations are structural and
+the platform hands us both: `read_only` for shared reference material, and separate
+stores or disjoint path prefixes so concurrent writers touch different documents.
+
 **Cadence.** Syncing at turn close is the cheap start, since the instance dies
 then anyway. Note which way this pushes the decision below: instance-per-turn
 bounds the divergence window at one turn, where a session-lived instance can hold
