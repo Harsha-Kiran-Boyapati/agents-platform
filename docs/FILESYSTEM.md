@@ -51,21 +51,23 @@ than chosen.
 |---|---|---|---|---|---|
 | session uploads | the session record | in, ro | Files API | no | none |
 | session outputs | beyond the session | out | Files API | **yes** | replace by path |
-| memory store | the slug, agent-scoped | both | slug | **yes** | last write per file |
+| memory store | the slug, agent-scoped | both | slug | unsynced writes only | per document, synced |
 | github repo | GitHub | both | remote + ref | no | git |
 | vault | the org secret store | in, ro | nothing, deliberately | no | none |
 
-**Rule A: snapshot exactly what the sandbox is the sole copy of.** That column is
-a fact about each store, not a policy, and it *derives* the snapshot set. Uploads
-are re-fetchable from the session record; a repo is re-clonable from its ref; a
-secret is re-injectable from the vault, and snapshotting one would be a leak that
-outlives the turn. Outputs and memory have no other copy, so they must be
-captured. The snapshot set is therefore outputs plus memory and nothing else --
-which is what the console traces show, and it is the definition rather than an
-optimisation.
+**Rule A: snapshot exactly what the sandbox is the sole copy of *and* the only
+writer of.** Both clauses are facts about each store rather than policies, and
+together they *derive* the snapshot set. Uploads are re-fetchable from the session
+record; a repo is re-clonable from its ref; a secret is re-injectable from the
+vault, and snapshotting one would be a leak that outlives the turn. Outputs have
+no other copy and one writer, so they are snapshotted.
+
+Memory satisfies the first clause and fails the second, which is why it is synced
+and not snapshotted -- see below. The snapshot set is therefore outputs and
+nothing else.
 
 **Rule B: the filesystem is the whole interface iff the merge rule is
-byte-level.** Uploads, outputs and memory all merge as "these bytes at this
+byte-level and single-writer.** Uploads, outputs and memory all merge as "these bytes at this
 path". Git does not -- it needs commits, refs and conflict resolution -- so it
 cannot be expressed as bytes at rest. That, and not a difference in storage, is
 why repos look like a different animal: a different merge discipline gets a tool
@@ -79,11 +81,11 @@ rule 1 above because it is not durable there, it is supplied.
 In the contract this is one concept where we were heading for five:
 
 ```
-Mount = (store, path, mode, sole_copy, merge)
+Mount = (store, path, mode, sole_copy, exclusive, merge)
 ```
 
-`sole_copy` drives the snapshot. `merge == bytes` decides mount-alone versus
-mount-plus-tool. `start(handle)` and `close(instance)` need no new shape: a
+`sole_copy and exclusive` drives the snapshot. `merge == bytes` decides
+mount-alone versus mount-plus-tool. `start(handle)` and `close(instance)` need no new shape: a
 handle stops meaning "a filesystem image" and starts meaning **the set of
 sole-copy stores**.
 
@@ -91,6 +93,44 @@ Which bears directly on the decision below. Option C's objection was "clone a
 repo, then add auth to it" losing the repo between turns. Under rule A a repo is
 not lost, it is re-established from its ref, because the sandbox was never its
 only copy -- so C survives the objection that ruled it out.
+
+## Memory, which many sessions share
+
+Memory is the one store the sandbox is not the only writer of, and that single
+fact decides its whole design.
+
+**The unit is a document, not a directory.** Two sessions mount slug `notes` at
+version v7; one writes `a.md`, the other `b.md`. Whichever closes last stores a
+whole-directory image, and that image lacks the other's file -- a silent lost
+update that gets worse the more useful the store is. Per-document sync loses
+nothing in that case: two documents, two mutations, both land. The reference's
+limits give the unit away, 10,000 memories per store at 100 kB each: a keyed
+collection of documents with a mount as its projection, not a filesystem that
+happens to persist.
+
+**So memory is not carried in the session handle.** The handle stays
+session-scoped. A memory store is its own resource keyed by slug with its own
+version chain, and the sandbox holds a **working copy** plus the base manifest it
+was materialised from. Three things depend on that manifest and all of them break
+without it:
+
+- *Push only what changed here.* Without a base, "I wrote this" is
+  indistinguishable from "it was already there".
+- *Deletion.* Local absence is ambiguous -- never had it, or deleted it? Only the
+  base separates them, and a fresh-but-incomplete copy without one deletes the
+  store.
+- *Conflict.* Same document changed on both sides is last-write-wins, which the
+  immutable version chain makes survivable rather than merely lossy: the
+  clobbered version is still there to read.
+
+**Cadence.** Syncing at turn close is the cheap start, since the instance dies
+then anyway. Note which way this pushes the decision below: instance-per-turn
+bounds the divergence window at one turn, where a session-lived instance can hold
+a stale working copy for an hour. Shared memory is an argument *for* C.
+
+One note on evidence: the self-hosted worker's 15-second sync interval is a
+self-hosted default and is not leaned on here. The cloud-documented part is the
+per-document version chain, and that alone forces the unit.
 
 ## What this forces us to decide
 
@@ -130,7 +170,8 @@ forever, at O(filesystem) per turn, measured at 0.47s per 200 MB.
                               not beyond it. Builds go here.
 /mnt/session/uploads/<name>   mounted in, read-only
 /mnt/session/outputs/         deliverables; addressable by id, outlive the session
-/mnt/memory/<slug>/           memory stores, synced, outlive every session
+/mnt/memory/<slug>/           memory stores. A working copy, synced per
+                              document; never in the session handle.
 ```
 
 Paths copied from the reference deliberately. An agent prompt written for one
