@@ -547,6 +547,13 @@ recover.
 So "the sandbox filesystem persists" is the wrong model. **The durable things are
 mounts**, and the working directory is not one of them.
 
+The agent knows this because it is **told**, not because it is confined: "a note
+describing each mount is automatically added to the system prompt" — path,
+access mode, purpose, and any per-session instructions. Observed in a real
+session: asked for a Next.js app, an agent wrote ten files under
+`/mnt/session/outputs/weather-app/` and nowhere else. Our version of that
+convention is `docs/FILESYSTEM.md`.
+
 ## It is an upload, and it is not instant
 
 The docs are explicit, and it is the opposite of magic:

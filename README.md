@@ -148,6 +148,7 @@ what was true then, which is why it cannot rot.
 | `docs/RUNTIME.md` | something failed and you need to know what happens next — recovery, compaction, traces |
 | `docs/TEMPORAL.md` | you are changing the workflow or an activity |
 | `docs/COST.md` | anything to do with money |
+| `docs/FILESYSTEM.md` | you are adding something an agent reads or writes, and need to know where it goes |
 | `docs/REFERENCE.md` | you want to know what Claude Managed Agents actually does, and what that obliged us to |
 | `docs/UI.md` | you are changing a screen |
 
