@@ -119,10 +119,13 @@ without it:
 - *Deletion.* Local absence is ambiguous -- never had it, or deleted it? Only the
   base separates them, and a fresh-but-incomplete copy without one deletes the
   store.
-- *Conflict.* The store takes a `content_sha256` precondition, and the base
-  manifest is where that sha comes from -- so the syncer gets optimistic
-  concurrency for free and a concurrent edit to the same document fails the
-  precondition instead of silently clobbering it.
+- *Conflict.* The store takes a `content_sha256` precondition -- the only
+  precondition type there is -- and the base manifest is where that sha comes
+  from, so the syncer gets optimistic concurrency for free and a concurrent edit
+  to the same document returns 409 `memory_precondition_failed_error` instead of
+  silently clobbering. One detail worth copying: when the precondition fails *but
+  the stored state already matches the requested content and path*, the server
+  answers 200, so a retried sync converges rather than erroring.
 
 ### What may be done to a memory file
 
@@ -131,13 +134,27 @@ as ordinary `agent.tool_use` / `agent.tool_result`, gated only by the mount mode
 So we do not choose what it attempts, only what a write *means* when it syncs --
 and the store can represent exactly four mutations:
 
-| filesystem act | store mutation |
-|---|---|
-| read | none |
-| create a file | create document |
-| overwrite or edit in place | replace document, under a `content_sha256` precondition |
-| `rm` | delete document |
-| `mv` | delete + create; version continuity is broken |
+| filesystem act | store call | version op |
+|---|---|---|
+| read | `GET` a memory, or `list(view=full)` | none |
+| create a file | `POST` `{path, content}` | `created` |
+| overwrite or edit | `PATCH` `{content, precondition}` | `modified` |
+| `mv` | `PATCH` `{path}`, content omitted -- **`id` is preserved** | `modified` |
+| `rm` | `DELETE`, returns a tombstone; versions retained | `deleted` |
+
+Read from the SDK (`anthropic/resources/beta/memory_stores/`), not from prose. Two
+consequences that a path-keyed model would get wrong:
+
+- **A memory is keyed by `mem_...`, not by its path** -- "stable across renames;
+  use this ID, not the path, to read, update, or delete". `path` is the create key
+  and is mutable. So this is closer to an *inode store* than to an object store:
+  `id` is the inode, `path` is the name, which is why rename preserves identity.
+  The listing side is object-store-shaped -- `memory_prefix` items are
+  CommonPrefixes, "a list-time rollup, not a stored resource", with no id and no
+  lifecycle.
+- **Directories are emergent and listing knows it**: `depth=1` "behaves like `ls`",
+  omitting `depth` "behaves like `find`", `path_prefix` must be segment-aligned.
+  There is no search -- no query or match parameter exists, only prefix and depth.
 
 Everything else maps onto nothing and is refused at sync:
 
@@ -150,7 +167,13 @@ Everything else maps onto nothing and is refused at sync:
   it is modelled as
 - **over the limits** -- 100 kB per document, 10,000 per store
 - **empty directories** -- no document, no entry. `mkdir` and nothing else leaves
-  nothing behind. Worth stating because it looks like data loss and is not.
+  nothing behind. Worth stating because it looks like data loss and is not. An
+  empty *file* is fine: `content: ""` is explicitly legal.
+- **paths the store will not accept** -- it wants a leading `/`, at least one
+  non-empty segment, at most 1,024 bytes, no empty or `.`/`..` segments, no control
+  or format characters, no U+2028/U+2029, and NFC normalisation. Case-sensitive.
+  A macOS working copy decomposes to NFD, so normalise on the way out or renames
+  will appear from nowhere.
 
 A refusal has to reach the agent or the tool lied: it said `ok` and the truth
 arrives never. We cannot intercept a write inside the sandbox, so validation
@@ -165,9 +188,24 @@ then anyway. Note which way this pushes the decision below: instance-per-turn
 bounds the divergence window at one turn, where a session-lived instance can hold
 a stale working copy for an hour. Shared memory is an argument *for* C.
 
-One note on evidence: the self-hosted worker's 15-second sync interval is a
-self-hosted default and is not leaned on here. The cloud-documented part is the
-per-document version chain, and that alone forces the unit.
+**The diff is the intended protocol, not our workaround.** `content_size_bytes`
+and `content_sha256` are populated on every read "regardless of `view`", stated to
+be "so sync clients can diff without fetching content", and `list(view=full)` is
+labelled "the bulk-read path for export and sync". A manifest is 64 hex characters
+per document; only what moved is fetched.
+
+**Writes are attributed.** Every version carries an actor, and one variant is
+`session_actor` -- "a write made by an agent during a session, through the mounted
+filesystem at `/mnt/memory/`" -- alongside api, user and service-account actors.
+Many writers is a designed-for condition, and the trail names which session did
+what. We have nothing like this yet and should, since it is the only way to answer
+"where did this memory come from" after a prompt injection.
+
+One note on evidence: the SDK ships the client protocol, not the worker, so the
+self-hosted worker's 15-second sync interval remains prose-only and is not leaned
+on here. One thing the SDK does not settle: the mount slug is derived from the
+store's name and "names need not be unique within a workspace", so two stores can
+derive the same slug. How that is resolved is not in the types.
 
 ## What this forces us to decide
 
