@@ -355,8 +355,28 @@ already exists (#10). Its price is that a long gap loses working state — which
 the reference visibly accepts, and which rule 1 makes honest.
 
 A third option is to keep A and say so: the working directory is durable here,
-deliberately, as a divergence. That is defensible but it is a promise to keep
-forever, at O(filesystem) per turn, measured at 0.47s per 200 MB.
+deliberately, as a divergence. That is defensible, but it is a promise to keep
+forever at a cost that turns out to be driven by **file count, not bytes**.
+`shutil.copytree` on this laptop's APFS, which is exactly what `local.close()`
+does:
+
+| case | files | MB | copy | MB/s |
+|---|---|---|---|---|
+| one 200 MB file | 1 | 200 | 0.23s | 864 |
+| 200 x 1 MB | 200 | 200 | 0.37s | 546 |
+| 20k x 10 KB | 20,000 | 195 | 8.4s | 23 |
+| node_modules-ish, 40k x 5 KB | 40,000 | 195 | 19.1s | 10 |
+
+The same 200 MB costs 0.23s or 19s depending on shape, so "per MB" is not a unit
+that means anything here. And it is paid twice a turn: `close()` copies out to
+`STATE`, the next `start()` copies back in. A `node_modules` tree is roughly 38
+seconds of copying per turn on the local backend, which turns rule 5 from a matter
+of taste into a measured one.
+
+Scope of that measurement: `local` on APFS, not E2B. ADR-0012's E2B figures --
+create 0.6s, snapshot 1.0s, restore 0.8s -- are real but were taken against a
+near-empty filesystem, so **how an E2B snapshot scales with contents is still
+unmeasured**, and plausibly block-level and closer to O(bytes).
 
 ## Proposed layout, if we adopt B
 
