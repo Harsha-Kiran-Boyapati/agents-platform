@@ -1,3 +1,6 @@
+> **Superseded by [`SANDBOX.md`](SANDBOX.md).** Kept as the reasoning trail
+> that led there; where the two disagree, `SANDBOX.md` is right.
+
 # Where things go in a sandbox
 
 A proposal, not yet a decision. It settles what an agent can rely on surviving,
