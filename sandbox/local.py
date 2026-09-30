@@ -123,7 +123,7 @@ def start(handle: str | None) -> str:
     d.parent.mkdir(parents=True, exist_ok=True)
     src = STATE / handle if handle else None
     if src and src.is_dir():
-        shutil.copytree(src, d)
+        shutil.copytree(src, d, symlinks=True)
     else:
         d.mkdir(parents=True, exist_ok=True)
     return instance
@@ -153,7 +153,11 @@ def close(instance: str) -> str | None:
         return None
     handle = uuid.uuid4().hex[:16]
     STATE.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(src, STATE / handle)
+    # Links are copied as links, never followed. This copy runs in the worker,
+    # outside `srt`, so following one would read a path the sandbox is denied
+    # and hand its contents to the next turn: `ln -s ~/.bashrc x` in one turn,
+    # `cat x` in the next. A dangling link would also make the copy raise.
+    shutil.copytree(src, STATE / handle, symlinks=True)
     shutil.rmtree(src, ignore_errors=True)
     _forget_profile(instance)
     return handle

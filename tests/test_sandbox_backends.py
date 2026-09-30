@@ -5,6 +5,7 @@ The seam exists so swapping the host sandbox for a real one is a configuration
 change. These tests make that claim checkable rather than asserted.
 """
 import os
+import pathlib
 import sys
 
 import pytest
@@ -104,6 +105,38 @@ def test_state_survives_a_chain_of_turns():
     out, _ = local.execute(i, "cat log.txt")
     assert out.split() == ["turn-0", "turn-1", "turn-2"]
     local.discard(local.close(i))
+    local.discard(handle)
+
+
+def test_a_symlink_cannot_carry_a_denied_file_into_the_next_turn(tmp_path, monkeypatch):
+    """The copy between turns runs in the worker, outside `srt`. If it followed
+    links, an agent could link to a file it is denied and read the contents one
+    turn later -- a two-turn escape from the sandbox."""
+    secret = pathlib.Path.home() / f".agents_platform_test_{os.getpid()}"
+    secret.write_text("must-not-cross")
+    try:
+        a = local.start(None)
+        local.execute(a, f"ln -s {secret} leak")
+        handle = local.close(a)
+        assert handle, "a symlink must not make close() fail"
+        b = local.start(handle)
+        out, _ = local.execute(b, "cat leak")
+        assert "must-not-cross" not in out
+        local.discard(local.close(b))
+        local.discard(handle)
+    finally:
+        secret.unlink(missing_ok=True)
+
+
+def test_a_dangling_symlink_does_not_lose_the_turn():
+    a = local.start(None)
+    local.execute(a, "echo kept > note.txt && ln -s /nonexistent dangling")
+    handle = local.close(a)
+    assert handle, "close() must survive a dangling link"
+    b = local.start(handle)
+    out, _ = local.execute(b, "cat note.txt")
+    assert "kept" in out
+    local.discard(local.close(b))
     local.discard(handle)
 
 
