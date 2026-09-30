@@ -15,8 +15,14 @@ we own. The sandbox holds copies.
 **3. No real secret ever enters the sandbox.** Not our provider keys, not a
 user's tokens. Code in the sandbox can *use* a secret without ever *holding* it.
 
-**4. The sandbox knows nothing about memory, outputs or mounts.** It knows a
-machine and files. Every product concept is built above it, in the harness.
+**4. The sandbox knows nothing about memory, outputs or mounts** -- but the
+**layout is reserved from day one.** The sandbox knows a machine and files, and
+every product concept is built above it. What cannot wait is the agent-visible
+shape: which paths belong to the platform, and what they mean. Layout is
+interface and machinery is implementation. Machinery can arrive later; an
+interface introduced after agents and prompts have come to depend on its absence
+is a breaking change -- a write the agent believed was scratch becomes durable and
+shared, or is clobbered by a copy-in.
 
 Rule 1 is the one that removes the overwhelm. Every durability question --
 snapshot semantics, fsync, data-loss windows, restore fidelity -- is a question
@@ -35,6 +41,26 @@ stop(sandbox_id)
 
 Three verbs. That is a complete sandbox for a bash tool: a place to run commands
 that cannot see our keys and leaves nothing behind.
+
+Plus the reservation from rule 4, which ships in step 1 even with zero mounts:
+
+- **A mount root the platform owns.** The agent cannot write to it except inside
+  a mount it was given. With no mounts, it cannot write there at all.
+- **The system prompt states the layout from the first turn**, empty or not.
+- **Mount paths are reported, never assumed.** The reference returns
+  `mount_path` on the resource rather than letting the caller construct it. We
+  need the same, for a concrete reason: the `local` backend on macOS has no
+  `/mnt` -- an instance is a directory, not a root filesystem, and
+  `sandbox-exec` cannot bind-mount -- so a literal `/mnt/memory` cannot exist
+  there. What is fixed is the reported root and its meaning, not a string, and
+  agents learn their paths from the prompt.
+
+Enforcement: on `local`, `srt`'s `denyWrite`-beats-`allowWrite` can make the root
+unwritable while the working directory stays writable; the exact pattern is
+untested. On E2B it is **advisory until verified** -- `user=` is not a boundary
+against the agent and volume mounts carry no access mode
+(`SANDBOX-CONTRACTS.md` §4-5), so a root-owned mount root holds only if the
+agent's user cannot `sudo`, which is unchecked.
 
 **Lifetime is not in the contract.** Whether the harness stops a sandbox at the
 end of each turn or keeps it for the session is harness policy -- the same three
@@ -158,3 +184,7 @@ extension is built, **files outside a mount no longer survive between turns.**
 Today they do. That is a real regression for any agent that clones something in
 one turn and edits it in the next, and it is the one thing to decide before
 building step 1.
+
+Rule 4's argument applies here too, and says *when*: retracting a promise is
+cheap only before anyone depends on it. No consumer outside our own UI and tests
+depends on this one yet, so if it is going to be retracted, the time is now.
