@@ -591,3 +591,86 @@ than a convention.
 Our design is not wrong: a snapshot gives continuity for *anything* the agent
 left lying around, which a mount does not. But it is heavier, and it solves a
 problem the reference chose to define away.
+
+# Part five — a probe session, observed 2026-09-30
+
+Session `sesn_01C9KNUizDnynbvD7uuZN3Bg`, cloud environment, one read-write memory
+store and one uploaded file. What follows separates **raw tool results** (the
+`agent.tool_result` events, read from `/v1/sessions/{id}/events`) from **what the
+agent reports its system prompt says** (second-hand, but specific) and from
+**inference**. It corrects three things we had written down.
+
+## Resources, as the API returns them
+
+```json
+{"type": "memory_store", "name": "test", "access": "read_write",
+ "mount_path": "/mnt/memory/test", "instructions": "the store is for testing memory"}
+{"type": "file", "id": "sesrsc_...", "mount_path": "/mnt/session/uploads/brochure.pdf",
+ "created_at": "2026-09-30T07:08:29Z"}
+```
+
+The session was created 2026-09-27; the file resource on 2026-09-30. **An upload
+can be attached to a running session**; a memory store cannot. And an upload's
+`mount_path` names the *file*, not a directory.
+
+## What the filesystem enforces (raw tool results)
+
+| action | result |
+|---|---|
+| write `/one.md` | succeeds |
+| write `/mnt/one.md`, read it back | succeeds |
+| write `/mnt/memory/fictitious/one.md` | `Read-only file system` |
+| `rm -rf /mnt/memory/test` | `rm: cannot remove '/mnt/memory/test': Read-only file system` |
+| write then `rm` a file in `/mnt/memory/test/` | both succeed |
+| write `/mnt/session/uploads/testfile.md` | `dd: failed to open ...: Read-only file system` |
+| `rm /mnt/session/uploads/brochure.pdf` | fails, read-only |
+| write `/mnt/session/outputs/testfile.md` | succeeds |
+
+Read-only is a **read-only mount** (`EROFS`), per mount family -- not a
+permission bit and not a prompt. And it is *only* per family: **`/` and `/mnt`
+itself are writable.** The reference does not reserve `/mnt`; it reserves
+`/mnt/memory/` (no new stores, no removing one) and `/mnt/session/uploads/`.
+Everything outside a mount is governed by the prompt alone -- the agent wrote
+`/one.md` without complaint and only apologised when asked about its guidelines.
+
+The `write` tool is `dd` inside the sandbox, so tool writes and bash writes hit
+the same enforcement.
+
+## Memory is a FUSE mount, written through per operation
+
+The agent reports its prompt describes `/mnt/memory/` as "Network-backed (FUSE)
+storage mounted from a shared remote service", "~100-200 ms per operation", a
+"Hard 100 KiB per-file limit", "occasional transient errors", and names "Stale
+file handle" as an error to recognise -- `ESTALE`, a network-filesystem error.
+
+Corroborating, from a raw result: `ls -la /mnt/memory/test/` shows
+`drwxr-xr-x 1 claude ubuntu 0 Sep 30 07:06 .` -- link count 1, size 0, mtime of
+"now", which is how a FUSE directory typically presents.
+
+**This corrects part four and `FILESYSTEM.md`.** We believed memory was copied in
+and synced out. That is the *self-hosted* worker (download, sync every 15s);
+the cloud mounts the store and every write is an API call. Same conflation as
+before, and the user's instinct -- "any write should go directly to the memory
+store" -- is what the cloud does, at the finest grain there is.
+
+It also refutes our "why not a network filesystem" argument as stated. Its
+disqualifying point was that a shared filesystem cannot mediate a write. That is
+true of NFS or EFS and false of FUSE, whose every operation *is* a call to a
+process we write -- which can version, attribute, enforce the 100 KiB limit and
+refuse a bad path. What remains true are the costs: latency per operation,
+transient errors, and a daemon inside the sandbox holding a store credential.
+
+## The working filesystem appears to survive a two-day idle gap
+
+Inference, from one raw result. On 2026-09-30, `ls -la /mnt/memory/test/` listed
+its parent as `drwxr-xr-x 3 root root 4096 Sep 27 14:02 ..`. The session was
+created `2026-09-27T14:02:11Z`. A sandbox built fresh on the 30th would have made
+that directory on the 30th; it carries the 27th's mtime. So the filesystem
+created with the session was still there after 2 days 16 hours idle -- kept
+alive, or paused and resumed, not rebuilt. It also means provisioning happened at
+session creation, before the first message (#21).
+
+What this does not show: that files *the agent* wrote survive, since none were
+written on the 27th. The definitive test costs nothing -- `/one.md` and
+`/mnt/one.md` were written on 2026-09-30 07:01Z. Ask the same session, a day or
+more later, whether they still exist.

@@ -76,8 +76,11 @@ Plus a minimum policy, without which it is not a sandbox at all:
 
 Plus the reservation from rule 4, which ships in step 1 even with zero mounts:
 
-- **A mount root the platform owns.** The agent cannot write to it except inside
-  a mount it was given. With no mounts, it cannot write there at all.
+- **The mount families, not the mount root.** Reserve `/mnt/memory/` (no new
+  stores, no removing one) and `/mnt/session/uploads/`, read-only at the
+  filesystem. **Not `/mnt` itself**: the reference leaves `/` and `/mnt`
+  writable, and a prompt that writes `/mnt/foo` there must not fail here
+  (`REFERENCE.md` part five).
 - **The system prompt states the layout from the first turn**, empty or not.
 - **Mount paths are reported, never assumed.** The reference returns
   `mount_path` on the resource rather than letting the caller construct it. We
@@ -151,6 +154,14 @@ copied back, and the durable copy is ours. Enforcing it inside the sandbox is th
 later extension, and only matters for telling the agent *early*.
 
 ## Memory, the simplest version that is correct
+
+**A divergence, stated up front.** The reference's cloud mounts memory with FUSE
+and writes through on every operation (`REFERENCE.md` part five). What follows
+is copy-in and diff-out, which is simpler and works on every backend we have --
+`local` on macOS cannot mount FUSE without a kernel extension -- but it is not
+what the reference does, and the difference is visible: another session's write
+appears here at the next turn, not the next read. FUSE is the upgrade path, and
+it keeps the agent-facing layout identical.
 
 A table of `(store, path, content, sha256, updated_at, session)`, plus an
 append-only history of every change.
@@ -230,6 +241,12 @@ extension is built, **files outside a mount no longer survive between turns.**
 Today they do. That is a real regression for any agent that clones something in
 one turn and edits it in the next, and it is the one thing to decide before
 building step 1.
+
+**New evidence against it.** A probe session suggests the reference keeps the
+working filesystem across a two-day idle gap (`REFERENCE.md` part five). If that
+holds for agent-written files, this regression is also a conformance gap, and
+"keep the sandbox for the session" moves from an extension to step 1. One
+question to the probe session tomorrow settles it.
 
 Rule 4's argument applies here too, and says *when*: retracting a promise is
 cheap only before anyone depends on it. No consumer outside our own UI and tests
