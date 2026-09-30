@@ -3,6 +3,25 @@
 Start here. This replaces the reasoning trail in `FILESYSTEM.md` with the
 decisions it was circling. It is short on purpose.
 
+## Three questions, answered separately
+
+A sandbox is **boundary + policy + lifecycle**, and blurring them is how this got
+overwhelming (framing from Luis Cardoso's field guide, luiscardoso.dev/blog/sandboxes-for-ai):
+
+| question | ours |
+|---|---|
+| **Boundary** -- where is an attacker stopped? | `local`: Seatbelt/bubblewrap via `srt`, a shared kernel. E2B: a Firecracker microVM. The contract does not care which. |
+| **Policy** -- what can the code touch? | rules 3 and 4, and the minimum policy below |
+| **Lifecycle** -- what survives between runs? | rules 1 and 2: nothing in the sandbox; everything durable in our database |
+
+Mounts, memory and durability are all *lifecycle*. Secrets and the reserved mount
+root are *policy*. `local` versus E2B is *boundary*. Each can be decided without
+the other two.
+
+`local` is a single-user development boundary. Its macOS half rests on
+`sandbox-exec`, which Apple deprecates, and it shares the host kernel. Hosting
+many users' agents needs the microVM boundary, which is what E2B is.
+
 ## Four rules
 
 **1. The sandbox is disposable.** Nothing in it is durable. Assume it can vanish
@@ -42,6 +61,19 @@ stop(sandbox_id)
 Three verbs. That is a complete sandbox for a bash tool: a place to run commands
 that cannot see our keys and leaves nothing behind.
 
+Plus a minimum policy, without which it is not a sandbox at all:
+
+- **Outbound network denied by default**, then an allow-list. `local` already
+  does this (`srt`, empty `ALLOWED_HOSTS`). **E2B does not**: `sandbox/e2b.py`
+  passes no network configuration, so its sandboxes have open internet. The two
+  backends disagree on the most important policy there is.
+- **Resource limits**: CPU, memory, disk, process count, time. We have only
+  time. On `local`, a fork bomb or `yes > f` reaches the host.
+- **Policy denials recorded as events.** `srt` reports each blocked read, write
+  and connection (`getViolationsForCommand`), and `deniedDomainReasons` lets a
+  denial tell the model what to do instead. A denial that reaches no log is how
+  a sandbox becomes, in the article's words, "incident-response theater".
+
 Plus the reservation from rule 4, which ships in step 1 even with zero mounts:
 
 - **A mount root the platform owns.** The agent cannot write to it except inside
@@ -78,6 +110,14 @@ Needed the moment anything goes into the sandbox (uploads, memory) or comes out
 (outputs). Both backends already have these natively: E2B's `files` API, and the
 host filesystem for `local`. `list` returns size and mtime and no hash, because
 neither backend offers one; the harness hashes only what changed.
+
+**These three run in the worker, with the worker's authority -- so they are
+inside the policy boundary, not outside it.** A path must resolve within the
+sandbox's root and never follow a link out of it, the way WASI resolves paths
+through a preopened directory. This is not hypothetical: the copy between turns
+followed links, and an agent read a file `srt` had denied it by linking to it in
+one turn and reading it in the next. Fixed in `sandbox/local.py`, with a
+regression test. A `read` built on a plain `open()` would reopen the same hole.
 
 After step 2, the contract is done for a long time. Everything below is built on
 it without touching it.
@@ -166,8 +206,14 @@ For us, in order:
    the proxy misses reaches the API as the fake and auth fails -- never a leak
    (`dist/sandbox/body-substitution.d.ts`). HTTPS needs `network.tlsTerminate`,
    because the proxy must see the decrypted request to substitute in it.
-   **What E2B offers here is unverified**, and that is the open question for this
-   rung.
+   E2B has the same capability in a simpler shape (SDK,
+   `e2b/sandbox/sandbox_api.py`): per-domain egress rules whose `transform`
+   injects headers into outbound requests, configured by us and never visible
+   in the sandbox -- no placeholder needed, since the code inside never sees the
+   header at all. For short-lived workload-identity tokens it uses placeholders
+   the proxy mints per request, documented as keeping "the secret itself" from
+   ever leaving the platform. Header-only: a secret needed in a request *body*
+   is `srt`'s case, not E2B's. Documented in the SDK; not yet exercised live.
 
 Never: putting a real secret in the sandbox's environment. Treat any secret that
 enters a sandbox as leaked.
