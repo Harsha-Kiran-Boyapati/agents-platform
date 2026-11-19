@@ -7,6 +7,16 @@
 #
 #   PLATFORM_API_TOKEN=... OPENROUTER_API_KEY=... E2B_API_KEY=... docker compose up
 #
+# On a server, add the `prod` profile for HTTPS and nightly backups:
+#
+#   PLATFORM_DOMAIN=example.com docker compose --profile prod up -d
+#
+# Every port below is bound to 127.0.0.1. Docker writes its own iptables rules,
+# so a published port bypasses a host firewall like ufw entirely: on a public
+# machine, "7233:7233" was Temporal's control plane -- list, terminate, read
+# every workflow's history -- open to the internet with no auth. The only
+# public ports are Caddy's.
+#
 # PLATFORM_SANDBOX defaults to e2b here, the opposite of the library default:
 # anything reachable over a network must not run the agent's shell on the host.
 
@@ -39,7 +49,9 @@ services:
       POSTGRES_PWD: ${POSTGRES_PASSWORD:-platform}
       POSTGRES_SEEDS: postgres
     ports:
-      - "7233:7233"
+      # loopback only: for the `temporal` CLI on this machine. The worker reaches
+      # it over the compose network and needs no published port at all.
+      - "127.0.0.1:7233:7233"
     healthcheck:
       # `hostname -i`, not localhost: the server binds the container's address, so
       # a loopback probe is refused while the server is perfectly healthy. That
@@ -64,11 +76,14 @@ services:
       PLATFORM_API_TOKEN: ${PLATFORM_API_TOKEN:?set a token; an open /v1 is an open tap on the provider account}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?required}
       E2B_API_KEY: ${E2B_API_KEY:-}
+      # one outbound allow-list for every sandbox (#25). Package registries, so
+      # an agent can install what it needs and reach nothing else.
+      PLATFORM_SANDBOX_HOSTS: ${PLATFORM_SANDBOX_HOSTS:-pypi.org,files.pythonhosted.org,registry.npmjs.org}
     ports:
-      # configurable, because a dev server on the host holding 127.0.0.1:8080
-      # wins for `localhost` over the container's 0.0.0.0 mapping, and the
+      # loopback only: Caddy is the public face. Configurable, because a dev
+      # server on the host holding 127.0.0.1:8080 wins for `localhost`, and the
       # symptom looks like the API misbehaving rather than a port collision
-      - "${PLATFORM_PORT:-8080}:8080"
+      - "127.0.0.1:${PLATFORM_PORT:-8080}:8080"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost:8080/v1/agents -H \"authorization: Bearer $$PLATFORM_API_TOKEN\""]
@@ -88,5 +103,56 @@ services:
     # the same image; only the process differs
     command: ["python", "-m", "harness.worker"]
 
+  # ---- the `prod` profile: what a public machine needs and a laptop does not
+
+  caddy:
+    image: caddy:2
+    profiles: ["prod"]
+    depends_on: [api]
+    environment:
+      # Not `:?` -- compose interpolates every service whatever the profile, so a
+      # required variable here would break a plain local `docker compose up`.
+      # Unset, Caddy fails to get a certificate for a name that says what to do.
+      PLATFORM_DOMAIN: ${PLATFORM_DOMAIN:-set-PLATFORM_DOMAIN.invalid}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+  backup:
+    # The log is the only store (ADR-0001), so losing this volume loses
+    # everything. A logical dump nightly, seven kept, in ./backups on the host --
+    # off the database volume, not yet off the machine.
+    image: postgres:16-alpine
+    profiles: ["prod"]
+    depends_on:
+      # the API, not just Postgres: it creates the schema on boot, and a dump
+      # taken before that is a valid, empty, useless file
+      api:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-platform}
+    volumes:
+      - ./backups:/backups
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        # without pipefail the pipeline reports gzip's status, so a pg_dump that
+        # failed would be kept as a small, valid-looking, empty backup
+        set -o pipefail
+        while true; do
+          f=/backups/platform-$$(date -u +%Y%m%dT%H%M%SZ).sql.gz
+          pg_dump -h postgres -U platform platform | gzip > "$$f.tmp" && mv "$$f.tmp" "$$f" && echo "backup: $$f"
+          ls -1t /backups/platform-*.sql.gz | tail -n +8 | xargs -r rm -f
+          sleep 86400
+        done
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:

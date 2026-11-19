@@ -23,6 +23,8 @@ import subprocess
 import tempfile
 import uuid
 
+from . import allowed_hosts
+
 # NOT durable storage. /tmp is cleaned by the OS, so a `local` session's files
 # do not survive a reboot while its event log does -- the log is in Postgres.
 # That asymmetry is fine for a development backend and is the reason `e2b`
@@ -44,8 +46,7 @@ RUN = ROOT / "run"              # per-instance scratch: srt's socket, and TMPDIR
 # no "unrestricted" to fall back on. This is the reference's `limited`
 # networking with `allowed_hosts`, which its own docs recommend over the
 # unrestricted default for anything real.
-ALLOWED_HOSTS = [h.strip() for h in
-                 (os.environ.get("PLATFORM_SANDBOX_HOSTS") or "").split(",") if h.strip()]
+ALLOWED_HOSTS = allowed_hosts()
 
 # An allowlist, not a denylist: a denylist misses whatever secret is added to
 # the environment next. HOME and TMPDIR are overridden to the sandbox, because

@@ -1,0 +1,9 @@
+# HTTPS in front of the API. Caddy obtains and renews the certificate itself.
+{$PLATFORM_DOMAIN} {
+	# No `encode`: compressing text/event-stream buffers it, and the session
+	# stream would arrive in bursts instead of as it happens.
+	reverse_proxy api:8080 {
+		# flush every write, so server-sent events are not held in a buffer
+		flush_interval -1
+	}
+}

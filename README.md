@@ -39,6 +39,36 @@ agent's shell on the host.
 namespace on boot and keeps state in the application's Postgres. For a showcase
 that is the right trade.
 
+#### On a public machine
+
+```bash
+# on the server, in a checkout of this repo, with a .env holding the four secrets
+PLATFORM_DOMAIN=agents.example.com docker compose --profile prod up -d --build
+```
+
+The `prod` profile adds two services: **Caddy**, which obtains and renews the
+HTTPS certificate and is the only thing listening publicly (80, 443), and a
+**nightly `pg_dump`** into `./backups`, seven kept. Without a domain,
+`<ip-with-dashes>.sslip.io` resolves to the machine and Caddy can get a
+certificate for it.
+
+Things that are true on purpose, each of which was false until it was checked:
+
+- **Every other port is bound to `127.0.0.1`.** Docker's published ports bypass a
+  host firewall like ufw, so `7233:7233` was Temporal's control plane -- list,
+  terminate, read every conversation in workflow history -- open to the internet.
+- **Sandboxes reach only `PLATFORM_SANDBOX_HOSTS`**, package registries by
+  default, on both backends (#25). Checked live: `pip install` works and
+  `example.com` is cut at the TLS handshake.
+- **A sandbox that outlives its timeout pauses instead of being destroyed**
+  (#24), and every command pushes the deadline out. Before, a turn past 15
+  minutes silently reverted the session's files.
+- **A backup waits for the schema.** The first one used to run before the API
+  created its tables and kept a valid, empty dump; and `pipefail` stops a failed
+  `pg_dump` from being saved as a small, valid-looking file.
+
+Backups land on the same machine. Copying `./backups` elsewhere is still to do.
+
 Two things that cost debugging time and are worth knowing. Temporal binds the
 container's address rather than loopback, so a healthcheck probing
 `localhost:7233` is refused while the server is perfectly healthy — the

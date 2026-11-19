@@ -63,10 +63,11 @@ that cannot see our keys and leaves nothing behind.
 
 Plus a minimum policy, without which it is not a sandbox at all:
 
-- **Outbound network denied by default**, then an allow-list. `local` already
-  does this (`srt`, empty `ALLOWED_HOSTS`). **E2B does not**: `sandbox/e2b.py`
-  passes no network configuration, so its sandboxes have open internet. The two
-  backends disagree on the most important policy there is.
+- **Outbound network denied by default**, then an allow-list -- one list,
+  `PLATFORM_SANDBOX_HOSTS`, enforced by both backends (`sandbox.allowed_hosts`).
+  Until #25 E2B passed no network configuration and had open internet while
+  `local` denied everything. E2B's API requires `deny_out` to name all traffic
+  whenever `allow_out` names a domain; the allow-list then wins.
 - **Resource limits**: CPU, memory, disk, process count, time. We have only
   time. On `local`, a fork bomb or `yes > f` reaches the host.
 - **Policy denials recorded as events.** `srt` reports each blocked read, write

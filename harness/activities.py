@@ -19,6 +19,7 @@ what we decided; the log records what happened, and the log wins.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
 
 from projections import cost
@@ -29,6 +30,9 @@ from tools import registry_for
 
 from . import client, compact, gate
 from . import tools as tools_mod
+
+# not `log`, which is the event store in this module
+_logger = logging.getLogger(__name__)
 
 
 # ---- types ------------------------------------------------------------------
@@ -361,7 +365,10 @@ def close_sandbox(i: "CloseSandboxInput") -> str | None:
     """
     handle = sandbox.backend().close(i.instance)
     if handle is None:
-        return None                       # snapshot failed; keep what we had
+        # keep what we had -- but say so: this was the silent revert of #24
+        _logger.warning("sandbox snapshot failed for session %s; keeping its "
+                    "previous files, so this turn's writes are lost", i.session_id)
+        return None
     prior = sessions.set_snapshot(i.session_id, handle)
     if prior and prior != handle:
         sandbox.backend().discard(prior)

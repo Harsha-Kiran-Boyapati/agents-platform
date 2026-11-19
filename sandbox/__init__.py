@@ -15,7 +15,8 @@ any container. An **instance** is a running box, created from a handle and
 thrown away when the turn ends. A session stores a handle, never an instance
 (ADR-0011, ADR-0012).
 
-Deliberately absent: volumes, file upload/download, network policy.
+Deliberately absent: volumes, file upload/download. Network policy is one
+allow-list shared by every backend (`allowed_hosts`).
 """
 from __future__ import annotations
 
@@ -67,6 +68,19 @@ REQUIRED = ("start", "execute", "close", "discard")
 
 ENV_VAR = "PLATFORM_SANDBOX"
 DEFAULT = "local"
+HOSTS_VAR = "PLATFORM_SANDBOX_HOSTS"
+
+
+def allowed_hosts() -> list[str]:
+    """The hosts a sandbox may reach, from `PLATFORM_SANDBOX_HOSTS`. Empty means
+    no outbound network at all.
+
+    One policy for every backend, read here so it cannot drift: before this,
+    `local` denied by default and E2B allowed everything (#25), so an agent that
+    could not exfiltrate on one backend could on the other.
+    """
+    import os
+    return [h.strip() for h in (os.environ.get(HOSTS_VAR) or "").split(",") if h.strip()]
 
 
 def backend():

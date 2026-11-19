@@ -140,6 +140,54 @@ def test_a_dangling_symlink_does_not_lose_the_turn():
     local.discard(handle)
 
 
+# ---- E2B's creation options, offline
+class _FakeSandbox:
+    """Records what `start` asks E2B for, without asking it."""
+    calls: list = []
+
+    def __init__(self, **kw):
+        self.sandbox_id = "sbx_fake"
+
+    @classmethod
+    def create(cls, **kw):
+        cls.calls.append(kw)
+        return cls()
+
+
+def _created_with(monkeypatch, hosts):
+    monkeypatch.setenv(sandbox.HOSTS_VAR, hosts)
+    _FakeSandbox.calls = []
+    monkeypatch.setattr(e2b, "_Sandbox", lambda: _FakeSandbox)
+    e2b.start(None)
+    return _FakeSandbox.calls[-1]
+
+
+def test_e2b_pauses_on_timeout_rather_than_destroying_the_box(monkeypatch):
+    """#24: the API default is to kill, which silently lost a long turn."""
+    kw = _created_with(monkeypatch, "")
+    assert kw["lifecycle"] == {"on_timeout": {"action": "pause", "keep_memory": False}}
+
+
+def test_e2b_denies_outbound_network_by_default(monkeypatch):
+    """#25: the same default as local, which runs under srt with no hosts."""
+    kw = _created_with(monkeypatch, "")
+    assert kw.get("allow_internet_access") is False
+    assert "network" not in kw
+
+
+def test_e2b_allow_lists_hosts_with_everything_else_denied(monkeypatch):
+    """The API refuses allow_out domains without ALL_TRAFFIC in deny_out."""
+    kw = _created_with(monkeypatch, "pypi.org, files.pythonhosted.org")
+    assert kw["network"] == {"allow_out": ["pypi.org", "files.pythonhosted.org"],
+                             "deny_out": ["0.0.0.0/0"]}
+    assert "allow_internet_access" not in kw
+
+
+def test_both_backends_read_one_host_list(monkeypatch):
+    monkeypatch.setenv(sandbox.HOSTS_VAR, " a.example , ,b.example")
+    assert sandbox.allowed_hosts() == ["a.example", "b.example"]
+
+
 # ---- the same contract, against real E2B
 @LIVE
 @NEEDS_KEY
@@ -195,3 +243,35 @@ def test_a_dead_instance_reports_a_tool_error_not_a_crash():
     e2b.discard(e2b.close(i))
     out, err = e2b.execute(i, "echo anything")
     assert err and "sandbox error" in out
+
+
+@LIVE
+@NEEDS_KEY
+def test_e2b_a_timed_out_box_keeps_its_files(monkeypatch):
+    """#24, end to end. Before the fix this box was gone after its timeout and
+    connect() raised SandboxNotFoundException."""
+    import time
+    monkeypatch.setattr(e2b, "TURN_TIMEOUT_SECONDS", 15)
+    i = e2b.start(None)
+    try:
+        e2b.execute(i, "echo survived > note.txt")
+        time.sleep(30)                          # past the timeout, no keep-alive
+        out, err = e2b.execute(i, "cat note.txt")
+        assert not err and "survived" in out
+    finally:
+        e2b.discard(e2b.close(i))
+
+
+@LIVE
+@NEEDS_KEY
+def test_e2b_reaches_only_allow_listed_hosts(monkeypatch):
+    monkeypatch.setenv(sandbox.HOSTS_VAR, "pypi.org")
+    i = e2b.start(None)
+    try:
+        probe = "curl -sS -m 8 -o /dev/null -w '%{http_code}' https://{h}/ || true"
+        ok, _ = e2b.execute(i, probe.replace("{h}", "pypi.org"))
+        blocked, _ = e2b.execute(i, probe.replace("{h}", "example.com"))
+        assert ok.strip().endswith("200")
+        assert not blocked.strip().endswith("200")
+    finally:
+        e2b.discard(e2b.close(i))
