@@ -69,6 +69,14 @@ Things that are true on purpose, each of which was false until it was checked:
 
 Backups land on the same machine. Copying `./backups` elsewhere is still to do.
 
+Check a deployment the way a consumer sees it -- the eight acceptance steps
+through the public API, a few cents of real spend:
+
+```bash
+PLATFORM_API_TOKEN=... python deploy/smoke.py https://agents.example.com \
+  --kill-worker "ssh root@host 'cd /opt/agents-platform && docker compose kill -s KILL worker && docker compose up -d worker'"
+```
+
 Two things that cost debugging time and are worth knowing. Temporal binds the
 container's address rather than loopback, so a healthcheck probing
 `localhost:7233` is refused while the server is perfectly healthy — the

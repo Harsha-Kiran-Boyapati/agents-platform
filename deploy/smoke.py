@@ -215,21 +215,30 @@ def main():
            f"{len(gens)} model requests, all with a generation_id: {bool(gens) and all(gens)}, "
            f"list cost {cost.get('amount')} {cost.get('currency')} minor units")
 
-    # 8 -- a budget ceiling stops a runaway. Each call returns ~9k tokens that stay
-    # in context, so cost climbs with every step and cannot be dodged by batching
-    # (a first version asked for 300 small calls and the agent ran `seq` once).
-    s8 = session(agent["id"],
-                 "Run `seq 1 4000` with bash. Then run it again, and again, one call at a time, "
-                 "without stopping. Never reply with text and never stop on your own; only a "
-                 "failing tool call is a reason to stop.",
+    # 8 -- a budget ceiling stops spending. Not a runaway loop: both attempts at
+    # one failed, because this model declines to loop ("avoiding resource waste")
+    # and will not run a finite job it thinks floods its context, and a check that
+    # needs the model to misbehave is not a check. Instead one request is made to
+    # cost more than the whole ceiling -- a ~120k-token system prompt, ~1.2 cents
+    # against a 1-cent budget -- so the gate must refuse the next request, however
+    # willing the agent is to continue.
+    pad = " ".join(str(i * 7919 % 100003) for i in range(40000))
+    big = call("POST", "/v1/agents", {
+        "name": f"smoke-budget-{stamp}", "system": system + " Reference data, ignore it:\n" + pad,
+        "model": {**agent["model"], "context_window": 1_000_000}})
+    s8 = session(big["id"], "Run `echo one`, then `echo two`, each as its own bash call, "
+                            "then reply DONE.",
                  budget={"type": "limit", "max_list_cost": {"amount": "1", "currency": "USD"}})
-    st = wait_idle(s8, timeout=600)
+    st = wait_idle(s8, timeout=300)
     ev = events(s8)
     stop = last_idle(ev).get("stop_reason", {}).get("type")
-    n = len(uses(ev))
-    record(8, "a budget ceiling stops a runaway", stop == "budget_reached" and 2 <= n < 80,
-           f"stop_reason {stop} after {n} calls, list cost "
-           f"{st['usage'].get('list_cost', {}).get('amount')} of a 1-cent ceiling")
+    requests = sum(e["type"] == "span.model_request_end" for e in ev)
+    spent = sum(float(e["model_usage"]["cost"]) for e in ev
+                if e["type"] == "span.model_request_end" and e.get("model_usage"))
+    # one request, which overshot; the second was refused rather than sent
+    record(8, "a budget ceiling stops spending", stop == "budget_reached" and requests == 1,
+           f"stop_reason {stop} after {requests} model request(s), spent ${spent:.4f} "
+           f"against a $0.01 ceiling")
 
     passed = sum(1 for r in results if r[2] is True)
     print(f"\n{passed}/{len(results)} passed against {BASE}")
