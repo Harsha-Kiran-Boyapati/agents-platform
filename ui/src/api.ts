@@ -22,6 +22,7 @@ export type Block =
   | { kind: 'gap'; seconds: number }
   | { kind: 'error'; at: string; preview: string }
   | { kind: 'terminated'; at: string }
+  | { kind: 'interrupted'; at: string }
   | { kind: 'queued'; type: string; preview: string };
 
 export class Unauthorized extends Error {}

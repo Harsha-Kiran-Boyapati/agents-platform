@@ -46,12 +46,13 @@ start_sandbox = activity.defn(name="start_sandbox")(act.start_sandbox)
 close_sandbox = activity.defn(name="close_sandbox")(act.close_sandbox)
 reduce_context = activity.defn(name="reduce_context")(act.reduce_context)
 close_dangling = activity.defn(name="close_dangling")(act.close_dangling)
+more_input = activity.defn(name="more_input")(act.more_input)
 close_turn = activity.defn(name="close_turn")(act.close_turn)
 fail_turn = activity.defn(name="fail_turn")(act.fail_turn)
 
 ACTIVITIES = [open_turn, apply_input, call_model, run_tool, reduce_context,
               close_dangling, close_turn, fail_turn, gate_status,
-              start_sandbox, close_sandbox]
+              start_sandbox, close_sandbox, more_input]
 
 TASK_QUEUE = "sessions"
 
@@ -176,7 +177,10 @@ class ThreadTurn:
         applied = await workflow.execute_activity(apply_input, i, **SHORT)
         self._interrupted = self._interrupted or applied.interrupted
 
-        tokens, compactions, stop = 0, 0, "end_turn"
+        # Seeded from the log, not zero. A counter that restarts each turn can only
+        # trip after a request *within* the turn, so a conversation that ends every
+        # turn near the window was never compacted until it overflowed.
+        tokens, compactions, stop = s.tokens, 0, "end_turn"
         requires: list[str] = []
         # The turn's sandbox, started on demand. Held here because workflow state
         # is the durable kind: an activity cannot remember it, and storing it on
@@ -277,6 +281,14 @@ class ThreadTurn:
         await workflow.execute_activity(close_turn, CloseTurnInput(
             i.session_id, i.thread_id, reason,
             claim_interrupt=self._interrupted), **SHORT)
+
+        # Input that is queued and unprocessed now was either sent behind an
+        # interrupt or arrived mid-turn. It is durable, and nothing else will
+        # start the turn that consumes it, so this turn has to hand over to one.
+        # Continue-as-new rather than looping: each turn gets a fresh history
+        # and run id, which is also what keeps its idempotency keys distinct.
+        if await workflow.execute_activity(more_input, i, **SHORT):
+            workflow.continue_as_new(i)
         return stop
 
     async def _release(self, i: TurnInput):

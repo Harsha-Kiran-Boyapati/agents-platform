@@ -1411,3 +1411,151 @@ def test_deleting_a_session_discards_its_filesystem(client, agent):
 
     assert client.delete(f"/v1/sessions/{s['id']}").status_code == 200
     assert not (local.STATE / handle).exists()
+
+
+# ---- four bugs a deployed run found, none visible to the in-process helper
+#
+# `run()` above re-implements the workflow's loop, so a bug in the workflow
+# itself is invisible to every test that uses it. These go through the real
+# thing, on Temporal, which is where the first two live.
+def test_a_message_sent_with_an_interrupt_is_not_stranded(agent, monkeypatch):
+    """User sends [interrupt, redirect]. The turn ends at the interrupt, and the
+    redirect was left queued forever: nothing started the turn that should have
+    consumed it, and the sweep the comments promised does not exist."""
+    seen = stub(Reply(text="REDIRECTED"))
+    monkeypatch.setattr("harness.activities.client.call", seen)
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "long task"}])
+    log.queue(s["id"], "user.interrupt")
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "do this instead"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+
+    _on_temporal(s["id"], tid)
+
+    assert log.pending(s["id"]) == [], "the redirect is still queued"
+    assert "do this instead" in str(seen.seen[-1])
+    types = [e["type"] for e in log.read(s["id"])]
+    assert "agent.message" in types
+    assert types[-1] == "session.status_idle"
+
+
+def test_a_message_that_arrives_mid_turn_is_answered_not_stranded(agent, monkeypatch):
+    """No interrupt at all: the user types a second message while the first is
+    being answered. It is durable and it rang the doorbell, and the turn still
+    ended without it."""
+    sid = {}
+    calls = {"n": 0}
+
+    def model(messages, defs, model=None, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            log.queue(sid["id"], "user.message",
+                      content=[{"type": "text", "text": "and one more thing"}])
+        return Reply(text=f"reply {calls['n']}")
+
+    monkeypatch.setattr("harness.activities.client.call", model)
+    s = sessions.create(agent_id=agent["id"])
+    sid["id"] = s["id"]
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "first"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+
+    _on_temporal(s["id"], tid)
+
+    assert log.pending(s["id"]) == [], "the second message is still queued"
+    assert calls["n"] == 2
+
+
+def test_a_session_with_nothing_queued_does_not_loop(agent, monkeypatch):
+    """The guard on the fix above: continuing must need something to continue
+    with, or a finished turn would start another forever."""
+    monkeypatch.setattr("harness.activities.client.call", stub(Reply(text="ok")))
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "hi"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+    _on_temporal(s["id"], tid)
+    types = [e["type"] for e in log.read(s["id"])]
+    assert types.count("session.status_running") == 1
+    assert types.count("session.status_idle") == 1
+
+
+def test_the_model_is_given_room_to_think(agent, monkeypatch):
+    """max_tokens was a hard-coded 1024. A reasoning model spent all of it
+    thinking about a one-line answer and returned nothing, so the user got no
+    reply and no error -- a turn that ended `max_tokens` with an empty message."""
+    got = {}
+
+    def model(messages, defs, model=None, max_tokens=None, **kw):
+        got["max_tokens"] = max_tokens
+        return Reply(text="ok")
+
+    monkeypatch.setattr("harness.activities.client.call", model)
+    s = sessions.create(agent_id=agent["id"])
+    log.queue(s["id"], "user.message", content=[{"type": "text", "text": "hi"}])
+    tid = sessions.primary_thread(s["id"])["id"]
+    act.call_model(act.CallModelInput(s["id"], tid, "k"))
+    assert got["max_tokens"] and got["max_tokens"] >= 4096
+
+
+def test_an_agent_can_set_its_own_output_ceiling(monkeypatch):
+    got = {}
+
+    def model(messages, defs, model=None, max_tokens=None, **kw):
+        got["max_tokens"] = max_tokens
+        return Reply(text="ok")
+
+    monkeypatch.setattr("harness.activities.client.call", model)
+    a = agents.create(name="capped", system="s", tools=[],
+                      model={"id": "m", "max_tokens": 300})
+    try:
+        s = sessions.create(agent_id=a["id"])
+        log.queue(s["id"], "user.message", content=[{"type": "text", "text": "hi"}])
+        tid = sessions.primary_thread(s["id"])["id"]
+        act.call_model(act.CallModelInput(s["id"], tid, "k"))
+        assert got["max_tokens"] == 300
+    finally:
+        agents.purge(a["id"])
+
+
+def test_a_turn_over_the_threshold_compacts_before_its_first_request(monkeypatch):
+    """The trigger compared a counter that starts at zero every turn, so it could
+    only fire after a request *within* the turn -- and a conversation that ends
+    each turn near the window met the overflow instead of avoiding it."""
+    seen = stub(Reply(text="SUMMARY"), Reply(text="ok"))
+    monkeypatch.setattr("harness.activities.client.call", seen)
+    a = agents.create(name="tight", system="s", tools=[],
+                      model={"id": "m", "context_window": 1000})
+    try:
+        s = sessions.create(agent_id=a["id"])
+        _long_history(s["id"], 8)
+        log.append(s["id"], "span.model_request_end",
+                   model_usage={"input_tokens": 900, "output_tokens": 5})
+        log.queue(s["id"], "user.message", content=[{"type": "text", "text": "next"}])
+        tid = sessions.primary_thread(s["id"])["id"]
+
+        _on_temporal(s["id"], tid)
+
+        evs = log.read(s["id"])
+        types = [e["type"] for e in evs]
+        assert "agent.thread_context_compacted" in types
+        # before the request that answered the user, not after an overflow
+        answered = max(i for i, e in enumerate(evs) if e["type"] == "agent.message")
+        assert types.index("agent.thread_context_compacted") < answered
+    finally:
+        agents.purge(a["id"])
+
+
+def test_an_interrupt_is_visible_in_the_transcript(agent):
+    """Acceptance step 6 says "interruption visible". The projection skipped
+    `user.interrupt` -- it has no speaker -- so a reader saw a turn that simply
+    stopped, and a redirect that appeared from nowhere."""
+    s = sessions.create(agent_id=agent["id"])
+    log.append(s["id"], "user.message", content=[{"type": "text", "text": "go"}])
+    log.append(s["id"], "agent.message", content=[{"type": "text", "text": "on it"}])
+    log.append(s["id"], "user.interrupt")
+    log.append(s["id"], "user.message", content=[{"type": "text", "text": "stop, do this"}])
+    blocks = to_transcript(log.read(s["id"]))
+    kinds = [b["kind"] for b in blocks]
+    assert "interrupted" in kinds
+    # between the two things it separates
+    i = kinds.index("interrupted")
+    assert blocks[i - 1]["speaker"] == "agent" and blocks[i + 1]["speaker"] == "user"

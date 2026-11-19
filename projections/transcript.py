@@ -69,6 +69,13 @@ def to_transcript(events: list[dict]) -> list[dict]:
             cur = None
             out.append({"kind": "terminated", "at": e["processed_at"]})
             continue
+        if e["type"] == "user.interrupt":
+            # Its own marker: it has no speaker, so it was skipped, and a reader
+            # saw a turn that simply stopped and a redirect from nowhere. Ends
+            # the current block so what follows is visibly after it.
+            cur = None
+            out.append({"kind": "interrupted", "at": e["processed_at"]})
+            continue
         speaker = {"user.message": "user"}.get(e["type"])
         if e["type"] in ("agent.message", "agent.tool_use", "agent.tool_result",
                          "agent.thinking"):

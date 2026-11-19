@@ -132,6 +132,7 @@ function asText(blocks: Block[], agentName: string): string {
     if (b.kind === 'gap') { out.push(`--- ${Math.round(b.seconds)}s later ---`); continue }
     if (b.kind === 'error') { out.push(`!! error: ${b.preview}`); continue }
     if (b.kind === 'terminated') { out.push('--- session terminated ---'); continue }
+    if (b.kind === 'interrupted') { out.push('--- interrupted ---'); continue }
     if (b.kind === 'queued') { out.push(`[queued] ${b.preview}`); continue }
     out.push(`${b.speaker === 'user' ? 'User' : agentName}  ${clock(b.at)}`)
     for (const i of b.items) {
@@ -222,6 +223,8 @@ export function Transcript({ blocks, agentName, running, onPick, picked, at,
             return <div className="errbox" key={i}><b>Error</b>{b.preview}</div>
           if (b.kind === 'terminated')
             return <div className="ended" key={i}>Session terminated</div>
+          if (b.kind === 'interrupted')
+            return <div className="gap" key={i}><span>Interrupted</span></div>
           if (b.kind === 'queued')
             return (
               <div className="turn user" key={i}>

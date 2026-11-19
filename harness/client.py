@@ -20,6 +20,14 @@ from dataclasses import dataclass, field
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "meta/muse-spark-1.3-contributor"
+
+# The output ceiling, not a target. It was a hard-coded 1024, and a reasoning
+# model spends output tokens on thinking before the first word of the answer: on
+# the live deployment one asked "what was the code word?" used 1058 and returned
+# nothing, ending the turn `max_tokens` with no message and no error. A ceiling
+# only costs what is generated, so the safe direction to be wrong in is high.
+# An agent overrides it with `model.max_tokens`.
+DEFAULT_MAX_TOKENS = int(os.environ.get("PLATFORM_MAX_TOKENS", "8192"))
 RETRY_AFTER_MAX = 120.0
 
 
@@ -188,7 +196,7 @@ def _usage(u: dict) -> dict:
 
 
 def call(messages: list[dict], tools: list[dict], model: str = DEFAULT_MODEL,
-         max_tokens: int = 1024, timeout: float = 90.0) -> Reply:
+         max_tokens: int = DEFAULT_MAX_TOKENS, timeout: float = 90.0) -> Reply:
     body = {"model": model, "messages": _to_wire(messages), "max_tokens": max_tokens}
     if tools:
         body["tools"] = [{"type": "function",

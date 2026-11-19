@@ -48,6 +48,10 @@ class SessionSnapshot:
     agent: dict
     context_window: int
     budget: dict | None = None
+    # What the provider counted for the last request, read from the log. The
+    # compaction trigger starts from this rather than from zero: a counter that
+    # resets each turn can only fire after a request *within* the turn.
+    tokens: int = 0
 
 
 @dataclass
@@ -186,8 +190,12 @@ def open_turn(i: TurnInput) -> SessionSnapshot:
         sessions.set_thread_status(i.thread_id, "running")
         emit("session.thread_status_running", agent_name=agent["name"],
              session_thread_id=i.thread_id)
+    # `read_for_model` starts at the last compaction, so a request counted before
+    # one is not mistaken for the size of what the model would be sent now
     return SessionSnapshot(agent=agent, context_window=compact.window_for(agent),
-                           budget=s.get("budget"))
+                           budget=s.get("budget"),
+                           tokens=compact.last_request_tokens(
+                               log.read_for_model(i.session_id)))
 
 
 def apply_input(i: TurnInput) -> InputApplied:
@@ -205,6 +213,25 @@ def apply_input(i: TurnInput) -> InputApplied:
         log.mark_processed(q["id"], i.session_id, i.thread_id)
         applied += 1
     return InputApplied(applied, False)
+
+
+def more_input(i: TurnInput) -> bool:
+    """Is there queued input this turn did not get to?
+
+    Asked after the turn closes, from the log and not from the signal: the
+    signal is a doorbell and a doorbell can be rung into a turn that is already
+    ending. Input queued behind an interrupt, or that arrived mid-turn, is
+    durable and unprocessed, and without this nothing starts the turn that
+    should consume it -- the sweep the comments promised does not exist.
+
+    Not for a session that has ended: a message to an archived or terminated
+    session is refused at the edge, but one queued just before is not a reason
+    to resurrect it.
+    """
+    s = sessions.get(i.session_id)
+    if s is None or s["archived_at"] or s["status"] == "terminated":
+        return False
+    return bool(log.pending(i.session_id))
 
 
 def call_model(i: CallModelInput) -> ModelCallResult:
@@ -258,7 +285,8 @@ def call_model(i: CallModelInput) -> ModelCallResult:
     msgs = _messages(agent, events)
     try:
         reply = client.call(msgs, registry_for("").definitions(),
-                            model=agent["model"]["id"])
+                            model=agent["model"]["id"],
+                            max_tokens=_max_tokens(agent))
     except client.ContextOverflow as e:
         emit("span.model_request_end", is_error=True,
              model_request_start_id=start["id"])
@@ -337,6 +365,15 @@ def gate_status(i: TurnInput) -> GateStatus:
     """
     events = log.read(i.session_id)
     return GateStatus(awaiting=gate.awaiting(events), answered=gate.answered(events))
+
+
+def _max_tokens(agent: dict) -> int:
+    """The output ceiling: the agent's own, else the platform default.
+
+    A reasoning model spends this on thinking before it writes a word, so a
+    ceiling sized for the answer returns nothing -- see `client.DEFAULT_MAX_TOKENS`.
+    """
+    return int((agent.get("model") or {}).get("max_tokens") or client.DEFAULT_MAX_TOKENS)
 
 
 def _request_bytes(messages: list[dict]) -> int:
