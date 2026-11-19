@@ -27,6 +27,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-platform}
       POSTGRES_USER: platform
       POSTGRES_DB: platform
+    # Every service needs this, not only the ones we wrote. Without it a reboot
+    # -- ours, or the provider's -- brought back the API, worker and Caddy and
+    # left Postgres and Temporal down, so the API crash-looped against a
+    # database that was not there until someone ran `compose up` by hand.
+    restart: unless-stopped
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -48,6 +53,7 @@ services:
       POSTGRES_USER: platform
       POSTGRES_PWD: ${POSTGRES_PASSWORD:-platform}
       POSTGRES_SEEDS: postgres
+    restart: unless-stopped
     ports:
       # loopback only: for the `temporal` CLI on this machine. The worker reaches
       # it over the compose network and needs no published port at all.
