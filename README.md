@@ -69,6 +69,27 @@ Things that are true on purpose, each of which was false until it was checked:
 
 Backups land on the same machine. Copying `./backups` elsewhere is still to do.
 
+#### Inviting people
+
+Your token is the admin key. Everyone else gets one of their own (ADR-0013):
+
+```bash
+PLATFORM_API_TOKEN=<admin token> deploy/invite.sh alice        # default cap
+PLATFORM_API_TOKEN=<admin token> deploy/invite.sh alice 250    # $2.50
+```
+
+The key is printed once and cannot be recovered. They paste it into the token box;
+they see only what they create, cannot reach anyone else's sessions, and cannot
+spend past their cap. `GET /v1/keys` shows each person's spend; `POST
+/v1/keys/{id}` changes a cap and `/revoke` ends a key at once.
+
+Three settings, all with defaults, set in the server's `.env`:
+`PLATFORM_DEFAULT_CAP_CENTS` (100), `PLATFORM_MAX_RUNNING` (2 running sessions per
+key) and `PLATFORM_MAX_SESSIONS_PER_HOUR` (20). Only model spend counts against a
+cap, not sandbox time.
+
+To ship a change: `deploy/deploy.sh` (it deploys what is committed).
+
 Check a deployment the way a consumer sees it -- the eight acceptance steps
 through the public API, a few cents of real spend:
 

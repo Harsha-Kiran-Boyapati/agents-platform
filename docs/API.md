@@ -315,6 +315,23 @@ worklist, not a flag.
 Archive and delete require **idle**. To act on a running session, send
 `user.interrupt` alone and wait — there is no force flag.
 
+## Keys (admin only)
+
+Anyone but the admin gets a 404 on all of these.
+
+| | |
+|---|---|
+| `POST /v1/keys` | `{label, spend_cap_cents?}` -> 201 with the **secret in `key`, shown once**. The cap defaults to `PLATFORM_DEFAULT_CAP_CENTS` (100). |
+| `GET /v1/keys` | `id, label, spend_cap_cents, spent_cents, created_at, revoked_at`. Never the secret. |
+| `POST /v1/keys/{id}` | `{label?, spend_cap_cents?}` -- change a cap without reissuing the key. |
+| `POST /v1/keys/{id}/revoke` | The key stops working on the next request. |
+
+A key sees only what it created. Anything else -- another person's agent or
+session, by id, on any route -- is a 404. Past its cap, a key's next model request
+is refused and the session stops with `budget_reached`; past `PLATFORM_MAX_RUNNING`
+running sessions or `PLATFORM_MAX_SESSIONS_PER_HOUR` new ones, the request is a 429.
+See ADR-0013.
+
 ## Dry runs
 
 ### 1. Create an agent — P1

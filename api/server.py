@@ -20,7 +20,7 @@ class NoCacheStatic(StaticFiles):
 
 from store import db
 
-from . import agents, auth, events, sessions
+from . import agents, auth, events, keys, sessions
 
 _ROOT = pathlib.Path(__file__).parent.parent
 _UI = _ROOT / "ui" / "dist"
@@ -61,6 +61,10 @@ routes = [
     Route("/v1/sessions/{id}/events", events.list_, methods=["GET"]),
     Route("/v1/sessions/{id}/events/stream", events.stream, methods=["GET"]),
     Route("/v1/sessions/{id}/transcript", events.transcript, methods=["GET"]),
+    Route("/v1/keys", keys.create, methods=["POST"]),
+    Route("/v1/keys", keys.list_, methods=["GET"]),
+    Route("/v1/keys/{id}", keys.update, methods=["POST"]),
+    Route("/v1/keys/{id}/revoke", keys.revoke, methods=["POST"]),
     Mount("/", NoCacheStatic(directory=str(_UI), html=True), name="ui")
     if (_UI / "index.html").exists() else Route("/{path:path}", _unbuilt),
 ]

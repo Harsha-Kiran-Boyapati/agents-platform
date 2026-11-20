@@ -9,7 +9,7 @@ from projections.transcript import preview, to_transcript
 from store import events as log
 from store import sessions
 
-from . import _page
+from . import _page, auth, limits
 from ._json import J, event_json
 
 def queue_one(session_id: str, e: dict, request_key: str | None = None) -> dict:
@@ -73,6 +73,14 @@ async def send(request: Request):
         bad = _bad_event(e)
         if bad:
             return J({"error": bad}, status_code=400)
+    who = auth.principal(request)
+    if (not who.admin and s["status"] != "running"
+            and any(e.get("type") != "user.interrupt" for e in events_in)):
+        # an interrupt is how someone stops a turn, so it is never refused; a
+        # session already running adds no concurrency by being sent another message
+        refusal = limits.too_many_running(who.id, excluding=sid)
+        if refusal:
+            return J({"error": refusal}, status_code=429)
     # One key covers the whole request, suffixed per event, because the unit a
     # client retries is the POST and not an event inside it. Without the suffix a
     # two-event send would collide with itself on the second row.

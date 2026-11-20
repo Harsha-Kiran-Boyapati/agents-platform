@@ -2,7 +2,7 @@ from starlette.requests import Request
 
 from store import agents
 
-from . import _page
+from . import _page, auth
 from ._json import J
 
 
@@ -44,15 +44,18 @@ async def create(request: Request):
         return J({"error": bad}, status_code=400)
     a = agents.create(name=b["name"], model=b.get("model"), system=b.get("system"),
                       description=b.get("description"), tools=b.get("tools"), metadata=md,
-                      permissions=b.get("permissions"))
+                      permissions=b.get("permissions"),
+                      owner=auth.principal(request).id)
     return J(a, status_code=201)
 
 
 def list_(request: Request):
     try:
         p = _page.params(request)
+        who = auth.principal(request)
         out = _page.run(agents.list_all, **p,
-                        include_archived=request.query_params.get("include_archived") == "true")
+                        include_archived=request.query_params.get("include_archived") == "true",
+                        owner=None if who.admin else who.id)
     except _page.Invalid as e:
         return J({"error": str(e)}, status_code=400)
     return J(out)

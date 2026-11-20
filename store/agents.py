@@ -17,10 +17,11 @@ def _norm_model(model) -> dict:
 
 def create(*, name: str, model=None, system: str | None = None,
            description: str | None = None, tools: list | None = None,
-           metadata: dict | None = None, permissions: dict | None = None) -> dict:
+           metadata: dict | None = None, permissions: dict | None = None,
+           owner: str = "admin") -> dict:
     aid = ids.agent()
-    db.one("""INSERT INTO agents (id, name, current_version) VALUES (%s, %s, 1) RETURNING id""",
-           aid, name)
+    db.one("""INSERT INTO agents (id, name, current_version, owner)
+              VALUES (%s, %s, 1, %s) RETURNING id""", aid, name, owner)
     db.one("""INSERT INTO agent_versions (agent_id, version, model, system, description,
                                           tools, metadata, permissions)
               VALUES (%s, 1, %s, %s, %s, %s, %s, %s) RETURNING agent_id""",
@@ -133,11 +134,13 @@ def archive(agent_id: str) -> dict | None:
 
 
 def list_all(*, limit: int = 50, after: str | None = None, order: str = "desc",
-             include_archived: bool = False) -> dict:
+             include_archived: bool = False, owner: str | None = None) -> dict:
+    """`owner` None is everyone's -- the admin's view."""
     keyset, args = cursor.where(order, after)
     arch = "" if include_archived else "AND archived_at IS NULL"
-    rows = db.q(f"""SELECT id, created_at FROM agents WHERE TRUE {arch} {keyset}
-                    {cursor.order_by(order)} LIMIT %s""", *args, limit + 1)
+    mine, margs = ("AND owner = %s", [owner]) if owner else ("", [])
+    rows = db.q(f"""SELECT id, created_at FROM agents WHERE TRUE {arch} {mine} {keyset}
+                    {cursor.order_by(order)} LIMIT %s""", *margs, *args, limit + 1)
     out = cursor.page(rows, order=order, limit=limit)
     # the page is decided on the cheap row, then hydrated: `get` is two queries
     # per agent, so paging first keeps that bounded by `limit`
@@ -163,3 +166,8 @@ def purge(agent_id: str) -> None:
         sandbox.backend().discard(r["fs_snapshot"])
     db.q("DELETE FROM sessions WHERE agent_id = %s", agent_id)
     db.q("DELETE FROM agents WHERE id = %s", agent_id)
+
+
+def owner_of(agent_id: str) -> str | None:
+    row = db.one("SELECT owner FROM agents WHERE id = %s", agent_id)
+    return row["owner"] if row else None

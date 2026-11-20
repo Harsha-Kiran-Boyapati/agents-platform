@@ -89,3 +89,24 @@ ALTER TABLE agent_versions ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL D
 -- instance ids, which are not handles, so they are dropped rather than renamed.
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS fs_snapshot TEXT;
 ALTER TABLE sessions DROP COLUMN IF EXISTS sandbox_id;
+
+-- ADR-0013: whose is it, and how much may they spend. One row per invited
+-- person. Only a hash of the key is kept, so a database dump holds no
+-- credentials. `spent_deleted_usd` is what the person's deleted sessions had
+-- spent: without it, deleting a session would hand the spend back.
+CREATE TABLE IF NOT EXISTS api_keys (
+    id                TEXT        PRIMARY KEY,
+    label             TEXT        NOT NULL,
+    key_hash          TEXT        NOT NULL UNIQUE,
+    spend_cap_cents   INTEGER     NOT NULL CHECK (spend_cap_cents >= 0),
+    spent_deleted_usd NUMERIC     NOT NULL DEFAULT 0,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    revoked_at        TIMESTAMPTZ
+);
+
+-- 'admin' is the owner of everything created with the configured token, and of
+-- everything that predates keys -- which is what the DEFAULT gives existing rows.
+ALTER TABLE agents   ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT 'admin';
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT 'admin';
+CREATE INDEX IF NOT EXISTS agents_owner_idx   ON agents (owner);
+CREATE INDEX IF NOT EXISTS sessions_owner_idx ON sessions (owner, created_at);

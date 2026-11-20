@@ -43,6 +43,17 @@ Reserved and deliberately unused. If it ever exists here it is a feature
 platform — that is what the test suite and `ACCEPTANCE.md` are for. Deferred
 because grading only ever reads the log, so nothing decided now forecloses it.
 
+**Owner**:
+The person a resource belongs to. What a key creates is its own, and nobody else
+can see it -- not even that it exists. The admin owns everything that predates
+keys.
+_Avoid_: user, tenant, account
+
+**Invite key**:
+A credential the admin issues to one person. It identifies them and carries their
+spending cap. Not a login: there is no signup and nothing to recover.
+_Avoid_: API key, token, account
+
 ### Time and activity
 
 **Turn**:

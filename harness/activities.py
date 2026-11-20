@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from projections import cost
 import sandbox
 from store import events as log
-from store import sessions
+from store import keys, sessions
 from tools import registry_for
 
 from . import client, compact, gate
@@ -268,6 +268,14 @@ def call_model(i: CallModelInput) -> ModelCallResult:
     if cost.exceeded(log.read(i.session_id), s.get("budget")):
         raise client.BudgetReached(
             f"session has reached its budget of {s['budget']['max_list_cost']}")
+
+    # The person's cap, across everything they have spent and not just this
+    # session. Here rather than at the API edge, so no field a caller can omit and
+    # no session they can spread the spending across gets around it: this is the
+    # last step before the money goes out, and it reads the log, not the request.
+    over = keys.over_cap(s["owner"])
+    if over is not None:
+        raise client.BudgetReached(f"this key has spent its cap of ${over}")
 
     # from the last compaction onward: everything before it is folded into the
     # summary anyway, so the read is bounded by the context window rather than

@@ -85,6 +85,11 @@ services:
       # one outbound allow-list for every sandbox (#25). Package registries, so
       # an agent can install what it needs and reach nothing else.
       PLATFORM_SANDBOX_HOSTS: ${PLATFORM_SANDBOX_HOSTS:-pypi.org,files.pythonhosted.org,registry.npmjs.org}
+      # invite keys (ADR-0013). Defaults here, not just in code: compose passes an
+      # unset variable as an empty string, and int("") is a crash at startup.
+      PLATFORM_DEFAULT_CAP_CENTS: ${PLATFORM_DEFAULT_CAP_CENTS:-100}
+      PLATFORM_MAX_RUNNING: ${PLATFORM_MAX_RUNNING:-2}
+      PLATFORM_MAX_SESSIONS_PER_HOUR: ${PLATFORM_MAX_SESSIONS_PER_HOUR:-20}
     ports:
       # loopback only: Caddy is the public face. Configurable, because a dev
       # server on the host holding 127.0.0.1:8080 wins for `localhost`, and the

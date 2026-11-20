@@ -1,9 +1,16 @@
-"""One shared bearer token on /v1.
+"""Who is calling, and whose resource is it (ADR-0013).
 
-Deliberately not users, not scopes, not per-consumer keys. A public URL with no
-auth is an open tap on the provider account, bounded only by each session's
-budget ceiling; one token closes that. Identity is a different feature and this
-is not a down payment on it.
+The configured token is the admin: the old single credential, which sees and
+does everything. Anyone else holds an invite key of their own, and what they
+create is theirs. A public URL with no auth is an open tap on the provider
+account; one shared token closed that for one person, and keys close it for
+several.
+
+Ownership is enforced HERE, by path, for every route that takes an id -- not
+inside seventeen handlers that each have to remember. A route added later is
+covered without anyone doing anything, and tests/test_ownership.py walks the
+real route table to prove it. A resource that is not yours is a 404, not a 403:
+what exists is not revealed.
 
 Unset means open, and the server says so loudly at startup. That keeps the test
 suite and local development working without ceremony, and makes the deployed
@@ -13,8 +20,12 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
+from dataclasses import dataclass
 
 from starlette.middleware.base import BaseHTTPMiddleware
+
+from store import db, keys
 
 from ._json import J
 
@@ -48,6 +59,41 @@ def _presented(request) -> str:
     return request.cookies.get(COOKIE, "")
 
 
+@dataclass(frozen=True)
+class Principal:
+    id: str
+    admin: bool
+
+
+ADMIN = Principal(keys.ADMIN, True)
+
+_OWNED = re.compile(r"^/v1/(agents|sessions)/([^/]+)")
+
+
+def principal(request) -> Principal:
+    """Who the middleware decided is calling. Admin when it did not run at all,
+    which only a handler called outside the app could observe."""
+    return getattr(request.state, "principal", ADMIN)
+
+
+def _not_found():
+    return J({"error": "not found"}, status_code=404)
+
+
+def _foreign(path: str, who: Principal) -> bool:
+    """Is this path about a resource that exists and is someone else's?
+
+    A resource that does not exist is not foreign: the handler answers its own
+    404, and the answer is the same either way.
+    """
+    m = _OWNED.match(path)
+    if who.admin or not m:
+        return False
+    table = m.group(1)                    # from the regex, never from the caller
+    row = db.one(f"SELECT owner FROM {table} WHERE id = %s", m.group(2))
+    return row is not None and row["owner"] != who.id
+
+
 class BearerToken(BaseHTTPMiddleware):
     """Guards `/v1` only.
 
@@ -57,12 +103,26 @@ class BearerToken(BaseHTTPMiddleware):
     """
 
     async def dispatch(self, request, call_next):
+        if not request.url.path.startswith(PROTECTED):
+            return await call_next(request)
         token = configured_token()
-        if token is None or not request.url.path.startswith(PROTECTED):
+        if token is None:
+            request.state.principal = ADMIN
             return await call_next(request)
 
+        presented = _presented(request)
         # constant time, so a wrong token cannot be found a character at a time
-        if not hmac.compare_digest(_presented(request), token):
-            return J({"error": "unauthorized"}, status_code=401,
-                     headers={"www-authenticate": "Bearer"})
+        if presented and hmac.compare_digest(presented, token):
+            who = ADMIN
+        else:
+            row = keys.resolve(presented) if presented else None
+            if row is None:
+                return J({"error": "unauthorized"}, status_code=401,
+                         headers={"www-authenticate": "Bearer"})
+            who = Principal(row["id"], False)
+        request.state.principal = who
+
+        if not who.admin and (request.url.path.startswith("/v1/keys")
+                              or _foreign(request.url.path, who)):
+            return _not_found()
         return await call_next(request)

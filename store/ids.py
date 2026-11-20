@@ -1,4 +1,4 @@
-"""Prefixed ids, mirroring the reference: agent_, sesn_, sthr_, sevt_."""
+"""Prefixed ids, mirroring the reference: agent_, sesn_, sthr_, sevt_. `key_` is ours."""
 import uuid
 
 
@@ -10,3 +10,4 @@ def agent() -> str:   return _mk("agent")
 def session() -> str: return _mk("sesn")
 def thread() -> str:  return _mk("sthr")
 def event() -> str:   return _mk("sevt")
+def key() -> str:     return _mk("key")

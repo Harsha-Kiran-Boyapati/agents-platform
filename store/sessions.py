@@ -16,7 +16,8 @@ from . import agents, cursor, db, ids
 
 
 def create(*, agent_id: str, version: int | None = None, overrides: dict | None = None,
-           title: str | None = None, budget: dict | None = None) -> dict:
+           title: str | None = None, budget: dict | None = None,
+           owner: str = "admin") -> dict:
     snap = agents.resolve(agent_id, version, overrides)
     sid = ids.session()
     # No sandbox is provisioned here. A session that never runs a tool never
@@ -24,11 +25,11 @@ def create(*, agent_id: str, version: int | None = None, overrides: dict | None 
     # -- which also means creating a session costs nothing and cannot fail
     # because a sandbox provider is having a bad minute.
     db.one("""INSERT INTO sessions (id, title, agent_id, agent_version, agent_overrides,
-                                    agent_snapshot, status, budget)
-              VALUES (%s, %s, %s, %s, %s, %s, 'idle', %s) RETURNING id""",
+                                    agent_snapshot, status, budget, owner)
+              VALUES (%s, %s, %s, %s, %s, %s, 'idle', %s, %s) RETURNING id""",
            sid, title, agent_id, snap["version"],
            json.dumps(overrides) if overrides else None, json.dumps(snap),
-           json.dumps(budget) if budget else None)
+           json.dumps(budget) if budget else None, owner)
     db.one("""INSERT INTO session_threads (id, session_id, parent_thread_id, agent_name,
                                            agent_snapshot, status)
               VALUES (%s, %s, NULL, %s, %s, 'idle') RETURNING id""",
@@ -85,12 +86,14 @@ def end_session(session_id: str, thread_id: str) -> bool:
 
 def list_all(agent_id: str | None = None, status: str | None = None,
              *, limit: int = 50, after: str | None = None, order: str = "desc",
-             include_archived: bool = True) -> dict:
+             include_archived: bool = True, owner: str | None = None) -> dict:
     """Embeds the agent's name: the list screen shows it, and an N+1 for one
     column is not worth it."""
     sql = ["""SELECT s.*, s.agent_snapshot->>'name' AS agent_name
               FROM sessions s WHERE TRUE"""]
     args = []
+    if owner:
+        sql.append("AND s.owner = %s"); args.append(owner)
     if agent_id:
         sql.append("AND s.agent_id = %s"); args.append(agent_id)
     if status:
@@ -163,7 +166,12 @@ def delete(session_id: str) -> bool:
     it is reversible, and destroying a filesystem in response to an undo-able
     action is not.
     """
-    row = db.one("SELECT fs_snapshot FROM sessions WHERE id = %s", session_id)
+    row = db.one("SELECT fs_snapshot, owner, status FROM sessions WHERE id = %s", session_id)
+    if row and row["status"] != "running":
+        # before the delete, which takes the events the sum is read from with it:
+        # a person must not be able to hand their spending back by deleting it
+        from . import keys
+        keys.fold_deleted(row["owner"], session_id)
     gone = db.one("""DELETE FROM sessions WHERE id = %s AND status <> 'running'
                      RETURNING id""", session_id) is not None
     if gone and row and row["fs_snapshot"]:

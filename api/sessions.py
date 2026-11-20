@@ -1,8 +1,8 @@
 from starlette.requests import Request
 
-from store import sessions
+from store import agents, sessions
 
-from . import _page
+from . import _page, auth, limits
 from ._json import J, session_json
 
 
@@ -23,8 +23,17 @@ async def create(request: Request):
     bad = _bad_budget(b.get("budget"))
     if bad:
         return J({"error": bad}, status_code=400)
+    who = auth.principal(request)
+    if not who.admin:
+        # someone else's agent is not found, as it is everywhere else
+        if agents.owner_of(aid) != who.id:
+            return J({"error": "not found"}, status_code=404)
+        refusal = limits.too_many_created(who.id) or (
+            limits.too_many_running(who.id) if b.get("initial_events") else None)
+        if refusal:
+            return J({"error": refusal}, status_code=429)
     s = sessions.create(agent_id=aid, version=version, overrides=overrides,
-                        title=b.get("title"), budget=b.get("budget"))
+                        title=b.get("title"), budget=b.get("budget"), owner=who.id)
     from . import events as ev
     for e in b.get("initial_events") or []:
         ev.queue_one(s["id"], e)
@@ -37,8 +46,9 @@ async def create(request: Request):
 def list_(request: Request):
     qp = request.query_params
     try:
+        who = auth.principal(request)
         out = _page.run(sessions.list_all, agent_id=qp.get("agent_id"),
-                        status=qp.get("status"),
+                        status=qp.get("status"), owner=None if who.admin else who.id,
                         include_archived=qp.get("include_archived") != "false",
                         **_page.params(request))
     except _page.Invalid as e:
