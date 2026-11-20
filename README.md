@@ -192,14 +192,17 @@ path.
 
 ## Docs — read this when
 
-One of these is normative and the rest are journals. That distinction is the
-point: `API.md` must be true at every commit, and a behaviour change updates it
-in the same commit. A journal entry is dated and is *not* corrected — it records
-what was true then, which is why it cannot rot.
+Two of these are normative and the rest are journals. That distinction is the
+point: `API.md` (the wire) and `ARCHITECTURE.md` (how it works, as built) must be
+true at every commit, and a behaviour change updates them in the same commit. A
+journal entry is dated and is *not* corrected — it records what was true then,
+which is why it cannot rot. `tests/test_docs.py` checks that every file and symbol
+`ARCHITECTURE.md` names still exists.
 
 | read | when |
 |---|---|
 | **`CONTEXT.md`** | first, always. The glossary — what a turn, thread, event and projection mean here, and which words to avoid |
+| **`docs/ARCHITECTURE.md`** | **normative.** How the platform works as built: processes, the turn loop, the sandbox lifecycle, failure and recovery, cost, auth, configuration, and what it cannot do yet |
 | **`docs/adr/`** | you are about to change something and want to know why it is the way it is. Numbered, immutable, one paragraph each |
 | **`docs/API.md`** | **normative.** Tables, endpoints, wire shapes, and the divergences from the reference |
 | `docs/ACCEPTANCE.md` | you want to know whether this works. Eight steps; when they pass, it works |
@@ -207,7 +210,8 @@ what was true then, which is why it cannot rot.
 | `docs/RUNTIME.md` | something failed and you need to know what happens next — recovery, compaction, traces |
 | `docs/TEMPORAL.md` | you are changing the workflow or an activity |
 | `docs/COST.md` | anything to do with money |
-| `docs/FILESYSTEM.md` | you are adding something an agent reads or writes, and need to know where it goes |
+| `docs/SANDBOX.md` | **a proposal, not the built system.** Where the sandbox could go next: a smaller contract and a reserved mount layout |
+| `docs/FILESYSTEM.md` | the reasoning trail behind `SANDBOX.md`; superseded by it |
 | `docs/REFERENCE.md` | you want to know what Claude Managed Agents actually does, and what that obliged us to |
 | `docs/UI.md` | you are changing a screen |
 

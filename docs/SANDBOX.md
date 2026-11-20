@@ -1,3 +1,9 @@
+> **Status: a proposal, not what is built.** This describes where the sandbox could
+> go -- a three-verb contract with no handle, and a reserved mount layout. The sandbox
+> as it exists today (four verbs, a handle per session, one box per turn) is in
+> [`ARCHITECTURE.md`](ARCHITECTURE.md) section 8. Where the two differ, that one is
+> true.
+
 # The sandbox, from scratch
 
 Start here. This replaces the reasoning trail in `FILESYSTEM.md` with the
