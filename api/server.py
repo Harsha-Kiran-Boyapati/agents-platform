@@ -34,6 +34,22 @@ here. The API itself is unaffected -- every /v1 route works.
 """
 
 
+_DOCS = _ROOT / "docs_dist"
+
+
+def docs_routes(directory: pathlib.Path) -> list:
+    """The public documentation, if it has been built.
+
+    Mounted before the UI's catch-all, and outside the token: `BearerToken` guards
+    only `/v1`, so what `deploy/build_docs.py` writes is public. A function rather
+    than inline so a test can point it at a directory, and so a checkout that never
+    built the docs simply has none -- the API does not depend on them.
+    """
+    if not (directory / "index.html").exists():
+        return []
+    return [Mount("/docs", StaticFiles(directory=str(directory), html=True), name="docs")]
+
+
 def _unbuilt(request):
     """Mounted in place of the UI when `ui/dist` is missing.
 
@@ -65,6 +81,7 @@ routes = [
     Route("/v1/keys", keys.list_, methods=["GET"]),
     Route("/v1/keys/{id}", keys.update, methods=["POST"]),
     Route("/v1/keys/{id}/revoke", keys.revoke, methods=["POST"]),
+    *docs_routes(_DOCS),
     Mount("/", NoCacheStatic(directory=str(_UI), html=True), name="ui")
     if (_UI / "index.html").exists() else Route("/{path:path}", _unbuilt),
 ]

@@ -33,3 +33,6 @@ export const ITimer = () => <Svg><g {...s}>
 export const IBox = () => <Svg><g {...s}>
   <path d="M8 2.2 13.4 5v6L8 13.8 2.6 11V5z" /><path d="M2.6 5 8 7.8 13.4 5M8 7.8v6" />
 </g></Svg>
+export const IDocs = () => <Svg><g {...s}>
+  <path d="M3 3.2c0-.7.5-1.2 1.2-1.2H12v10.5H4.2c-.7 0-1.2.5-1.2 1.2z" />
+  <path d="M3 13.7c0-.7.5-1.2 1.2-1.2H12v1.5H4.2" /><path d="M6 5.2h3.6" /></g></Svg>

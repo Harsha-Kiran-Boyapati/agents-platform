@@ -90,6 +90,11 @@ cap, not sandbox time.
 
 To ship a change: `deploy/deploy.sh` (it deploys what is committed).
 
+The documentation is published at `/docs/` on the same host, public, rendered from this
+repository when the image is built. `python deploy/build_docs.py` builds it locally into
+`docs_dist/`, which the app serves if it exists. What is on the site is a list in
+`deploy/build_docs.py`, not everything in `docs/`.
+
 Check a deployment the way a consumer sees it -- the eight acceptance steps
 through the public API, a few cents of real spend:
 

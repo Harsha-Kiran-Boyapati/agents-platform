@@ -2,7 +2,7 @@ import { type ReactElement, useEffect, useState } from 'react'
 import { Unauthorized, api } from './api'
 import { setToken, syncCookie } from './auth'
 import { useHash } from './hooks'
-import { IAgents, IPanel, ISessions } from './icons'
+import { IAgents, IDocs, IPanel, ISessions } from './icons'
 import { Agents } from './screens/Agents'
 import { AgentDetail } from './screens/AgentDetail'
 import { Sessions } from './screens/Sessions'
@@ -25,6 +25,10 @@ function Rail({ section }: { section: string }) {
       {item('agents', 'Agents', IAgents)}
       {item('sessions', 'Sessions', ISessions)}
       <div className="spacer" />
+      {/* a plain link out, not a route: the docs are static pages beside the app */}
+      <a href="/docs/" target="_blank" rel="noopener" title={open ? undefined : 'Documentation'}>
+        <IDocs /><span>Docs</span>
+      </a>
       <button className="railbtn" onClick={toggle}
               title={open ? 'Collapse sidebar' : 'Expand sidebar'}>
         <IPanel /><span>Collapse</span>
@@ -63,6 +67,8 @@ function Gate({ onDone }: { onDone: () => void }) {
                onChange={e => { setValue(e.target.value); setError(null) }} />
         <button type="submit" disabled={!value.trim()}>Continue</button>
         {error && <p className="err">{error}</p>}
+        {/* before a token exists, this is the only way to learn what the thing is */}
+        <p><a href="/docs/">What is this? Read the documentation &rarr;</a></p>
       </form>
     </div>
   )

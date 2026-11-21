@@ -30,6 +30,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 COPY --from=ui /ui/dist ./ui/dist
 
+# The public documentation, rendered once at build. It is read from the same
+# checkout as the code, so it cannot drift from the image it ships in.
+RUN python deploy/build_docs.py
+
 # Not root. The sandbox means a tool call does not execute here, but an
 # unauthenticated bug should not get root either.
 RUN useradd --create-home --uid 10001 platform && chown -R platform:platform /app

@@ -6,3 +6,4 @@ node_modules/
 *.tsbuildinfo
 ui/dist/
 backups/
+docs_dist/

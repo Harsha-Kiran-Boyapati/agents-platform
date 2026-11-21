@@ -566,6 +566,12 @@ Docker's own firewall rules bypass `ufw`, so a bare `7233:7233` would have expos
 Temporal's control plane. `deploy/deploy.sh` ships the committed code and restarts;
 `deploy/smoke.py` runs the eight acceptance steps against a live URL.
 
+**Public documentation.** `deploy/build_docs.py` renders a chosen set of pages (this
+reference, `API.md`, the glossary, `ACCEPTANCE.md` and the ADRs) to static HTML when the
+image is built, and the app serves it at `/docs/` **without a token** — only `/v1` is
+guarded. The journals are deliberately not on the list. The pages ask search engines not
+to index them. A checkout that never built them simply has no `/docs` route.
+
 Every service carries `restart: unless-stopped`, enforced by a test: without it a reboot
 brought back the API and left Postgres and Temporal down.
 
@@ -628,6 +634,7 @@ Stated plainly, because a reference that hides them is worse than none.
 | The log | `store/events.py`, `store/schema.sql` |
 | Projections | `projections/` |
 | The HTTP edge | `api/server.py`, then one module per resource |
+| The public documentation site | `deploy/build_docs.py`, mounted by `api/server.py::docs_routes` |
 | Auth, ownership, limits | `api/auth.py`, `api/limits.py`, `store/keys.py` |
 | The sandbox contract and backends | `sandbox/__init__.py`, `sandbox/e2b.py`, `sandbox/local.py` |
 | Cost | `projections/cost.py`, `docs/COST.md` |

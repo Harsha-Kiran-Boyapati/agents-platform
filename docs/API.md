@@ -1,4 +1,4 @@
-# 06-platform — tables and API
+# API reference — tables and endpoints
 
 Modelled on Claude Managed Agents, beta `managed-agents-2026-04-01`.
 Verified against the `anthropic` Python SDK **1.7.0** type definitions

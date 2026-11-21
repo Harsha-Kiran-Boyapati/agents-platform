@@ -15,6 +15,10 @@ temporalio==1.33.0
 pytest==9.1.1
 httpx
 
+# Renders the public documentation to static HTML at image build time
+# (deploy/build_docs.py). Not imported by the running server.
+markdown==3.11.3
+
 # The E2B sandbox backend. Optional: PLATFORM_SANDBOX=local needs none of it,
 # and the import is lazy so a machine without it still runs.
 e2b-code-interpreter
