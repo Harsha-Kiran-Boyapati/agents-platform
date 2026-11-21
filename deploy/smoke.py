@@ -141,7 +141,10 @@ def main():
     failed_then_fixed = any("Traceback" in o or "NameError" in o for o in outs) \
         and "FizzBuzz" in outs[-1]
     record(2, "a task needing several tool calls",
-           n_tools >= 3 and failed_then_fixed
+           # two or more: the step is a loop that recovers from an error, and a model
+           # that writes and runs in one call and fixes and runs in the next has done
+           # exactly that. Demanding three failed a correct run on 2026-11-21.
+           n_tools >= 2 and failed_then_fixed
            and last_idle(ev).get("stop_reason", {}).get("type") == "end_turn",
            f"{n_tools} tool calls, hit an error and fixed it: {failed_then_fixed}")
 
