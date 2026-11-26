@@ -30,6 +30,7 @@ from tools import registry_for
 
 from . import client, compact, gate
 from . import tools as tools_mod
+from .heartbeat import heartbeating
 
 # not `log`, which is the event store in this module
 _logger = logging.getLogger(__name__)
@@ -297,9 +298,10 @@ def call_model(i: CallModelInput) -> ModelCallResult:
     start = emit("span.model_request_start", idempotency_key=i.idempotency_key)
     msgs = _messages(agent, events)
     try:
-        reply = client.call(msgs, registry_for("").definitions(),
-                            model=agent["model"]["id"],
-                            max_tokens=_max_tokens(agent))
+        with heartbeating():
+            reply = client.call(msgs, registry_for("").definitions(),
+                                model=agent["model"]["id"],
+                                max_tokens=_max_tokens(agent))
     except client.ContextOverflow as e:
         emit("span.model_request_end", is_error=True,
              model_request_start_id=start["id"])
@@ -454,7 +456,8 @@ def run_tool(i: RunToolInput) -> ToolOutcome:
             raise client.NotConfirmed(f"{i.tool_use_event_id} is still awaiting confirmation")
         if answer.get("result") != "approve":
             return _refuse(i, p, answer.get("deny_message") or "denied by the user")
-    res = registry_for(i.instance).run(p["name"], p.get("input") or {})
+    with heartbeating():
+        res = registry_for(i.instance).run(p["name"], p.get("input") or {})
     # one chokepoint, so every tool is bounded rather than each tool bounding
     # itself -- and it happens before the append, which is the whole point
     text, original = tools_mod.cap(res.text)
