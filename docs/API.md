@@ -344,6 +344,10 @@ credential. See ADR-0014.
 | `POST /auth/google` | `{credential}`, the ID token from Google's button. 200 `{label, email}` and an `HttpOnly` `SameSite=Strict` cookie; 401 if Google rejects it or the address is unverified; **403 `{error:"not_invited", email}`** for a real account nobody invited; 404 if not configured; 502 if Google cannot be reached. |
 | `POST /auth/logout` | Ends this login on the server and clears the cookie. |
 
+`POST /auth/google` also returns `admin: true` for an address in `PLATFORM_ADMIN_EMAILS`.
+That person is the admin for as long as the address stays on the list. `GET /v1/me`
+(any caller) answers `{admin}` so a client knows what to show.
+
 Past `PLATFORM_TOTAL_CAP_CENTS` across all guests, a model request is refused the same
 way a per-person cap refuses it.
 

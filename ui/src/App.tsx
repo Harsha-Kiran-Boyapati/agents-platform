@@ -2,15 +2,16 @@ import { type ReactElement, useEffect, useRef, useState } from 'react'
 import { Unauthorized, api } from './api'
 import { exchangeGoogleCredential, googleClientId, setToken, signOut, syncCookie } from './auth'
 import { useHash } from './hooks'
-import { IAgents, IDocs, IPanel, ISessions, ISignOut } from './icons'
+import { IAgents, IDocs, IPanel, IPeople, ISessions, ISignOut } from './icons'
 import { Agents } from './screens/Agents'
 import { AgentDetail } from './screens/AgentDetail'
+import { People } from './screens/People'
 import { Sessions } from './screens/Sessions'
 import { SessionDetail } from './screens/SessionDetail'
 
 /** The console's rail: 48px of icons, expandable to labels. Its nav is grouped
  *  under a product heading, and ours has exactly one group to put things in. */
-function Rail({ section }: { section: string }) {
+function Rail({ section, admin }: { section: string; admin: boolean }) {
   const [open, setOpen] = useState(() => localStorage.getItem('rail') === '1')
   const toggle = () => setOpen(v => { localStorage.setItem('rail', v ? '0' : '1'); return !v })
   const item = (id: string, label: string, Icon: () => ReactElement) => (
@@ -24,6 +25,7 @@ function Rail({ section }: { section: string }) {
       <div className="group">Managed agents</div>
       {item('agents', 'Agents', IAgents)}
       {item('sessions', 'Sessions', ISessions)}
+      {admin && item('people', 'People', IPeople)}
       <div className="spacer" />
       {/* a plain link out, not a route: the docs are static pages beside the app */}
       <a href="/docs/" target="_blank" rel="noopener" title={open ? undefined : 'Documentation'}>
@@ -85,7 +87,8 @@ function GoogleSignIn({ clientId, onDone }: { clientId: string; onDone: () => vo
 function Gate({ onDone }: { onDone: () => void }) {
   const [value, setValue] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [clientId, setClientId] = useState<string | null>(null)
+  // undefined until the server has said, so the token box never flashes in front of Google
+  const [clientId, setClientId] = useState<string | null | undefined>(undefined)
   useEffect(() => { googleClientId().then(setClientId) }, [])
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -102,18 +105,21 @@ function Gate({ onDone }: { onDone: () => void }) {
   return (
     <div className="gate">
       <form onSubmit={submit}>
-        <h1>{clientId ? 'Sign in' : 'This platform needs a token'}</h1>
-        {clientId && <>
+        {clientId === undefined ? null : clientId ? <>
+          <h1>Sign in</h1>
           <p>Access is by invitation. Sign in with the Google account that was invited.</p>
           <GoogleSignIn clientId={clientId} onDone={onDone} />
-          <p className="or">or paste a token</p>
+          <p className="or">No button? An ad or tracker blocker may be hiding Google&rsquo;s sign-in.</p>
+        </> : <>
+          {/* no Google on this server (local development): the token is the way in */}
+          <h1>This platform needs a token</h1>
+          <p>The value of <code>PLATFORM_API_TOKEN</code> on the server.</p>
+          <input autoFocus type="password" value={value} placeholder="token"
+                 onChange={e => { setValue(e.target.value); setError(null) }} />
+          <button type="submit" disabled={!value.trim()}>Continue</button>
         </>}
-        {!clientId && <p>The value of <code>PLATFORM_API_TOKEN</code> on the server.</p>}
-        <input autoFocus={!clientId} type="password" value={value} placeholder="token"
-               onChange={e => { setValue(e.target.value); setError(null) }} />
-        <button type="submit" disabled={!value.trim()}>Continue</button>
         {error && <p className="err">{error}</p>}
-        {/* before a token exists, this is the only way to learn what the thing is */}
+        {/* before signing in, this is the only way to learn what the thing is */}
         <p><a href="/docs/">What is this? Read the documentation &rarr;</a></p>
       </form>
     </div>
@@ -125,23 +131,28 @@ export function App() {
   // "unknown" until the first call answers, so the gate never flashes in front of
   // a server that wants no token at all
   const [authed, setAuthed] = useState<boolean | null>(null)
+  const [admin, setAdmin] = useState(false)
   useEffect(() => {
     syncCookie()                   // a cookie can expire while localStorage does not
     api.agents().then(() => setAuthed(true))
       .catch(err => setAuthed(!(err instanceof Unauthorized)))
   }, [])
+  useEffect(() => {
+    if (authed) api.me().then(m => setAdmin(m.admin)).catch(() => setAdmin(false))
+  }, [authed])
   if (authed === null) return <div className="shell" />
   if (!authed) return <Gate onDone={() => setAuthed(true)} />
   const [, section, id] = hash.split('/')
-  const nav = section === 'agents' ? 'agents' : 'sessions'
+  const nav = section === 'agents' ? 'agents' : section === 'people' && admin ? 'people' : 'sessions'
   return (
     <div className="shell">
-      <Rail section={nav} />
+      <Rail section={nav} admin={admin} />
       <div className="content">
         {/* the session screen owns the viewport height so only its transcript
             scrolls; every other screen scrolls the page normally */}
         <div className={`wrap${section === 'sessions' && id ? ' tall' : ''}`}>
-          {section === 'agents'
+          {nav === 'people' ? <People />
+            : section === 'agents'
             ? (id ? <AgentDetail key={id} id={id} /> : <Agents />)
             : (id ? <SessionDetail key={id} id={id} /> : <Sessions />)}
         </div>

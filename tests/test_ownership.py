@@ -179,6 +179,7 @@ def test_every_other_route_is_one_this_suite_knows_about(client):
     """A new route must be classified here, so it cannot slip in unchecked."""
     known = {("POST", "/v1/agents"), ("GET", "/v1/agents"),
              ("POST", "/v1/sessions"), ("GET", "/v1/sessions"),
+             ("GET", "/v1/me"),
              ("POST", "/v1/keys"), ("GET", "/v1/keys"), ("POST", "/v1/keys/{id}"),
              ("POST", "/v1/keys/{id}/revoke")}
     unknown = []

@@ -124,6 +124,12 @@ CREATE TABLE IF NOT EXISTS logins (
 );
 CREATE INDEX IF NOT EXISTS logins_key_idx ON logins (key_id);
 
+-- The admin signs in with Google too (PLATFORM_ADMIN_EMAILS). The admin is not a row in
+-- api_keys, so such a login names an address instead of a key. The address is checked
+-- against the setting on every request, so taking someone off the list ends their login.
+ALTER TABLE logins ALTER COLUMN key_id DROP NOT NULL;
+ALTER TABLE logins ADD COLUMN IF NOT EXISTS admin_email TEXT;
+
 -- 'admin' is the owner of everything created with the configured token, and of
 -- everything that predates keys -- which is what the DEFAULT gives existing rows.
 ALTER TABLE agents   ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT 'admin';

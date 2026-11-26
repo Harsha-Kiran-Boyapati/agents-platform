@@ -26,6 +26,7 @@ from starlette.requests import Request
 from store import keys
 
 from ._json import J
+from . import auth
 from .auth import COOKIE
 
 MAX_AGE = keys.LOGIN_DAYS * 86400
@@ -79,16 +80,29 @@ async def google(request: Request):
     if not email or claims.get("email_verified") is not True:
         return J({"error": "google has not verified that email address"}, status_code=401)
 
+    if email in keys.admin_emails():
+        # the admin, and ahead of any invite for the same address: no cap to be held to
+        response = J({"label": "Admin", "email": email, "admin": True})
+        response.set_cookie(COOKIE, keys.login(admin_email=email), max_age=MAX_AGE, path="/",
+                            httponly=True, samesite="strict", secure=_https(request))
+        return response
+
     person = keys.by_email(email)
     if person is None:
         # a real Google account that nobody invited. The address is echoed so the page
         # can say which one signed in, and so they know what to ask to have invited
         return J({"error": "not_invited", "email": email}, status_code=403)
 
-    response = J({"label": person["label"], "email": email})
+    response = J({"label": person["label"], "email": email, "admin": False})
     response.set_cookie(COOKIE, keys.login(person["id"]), max_age=MAX_AGE, path="/",
                         httponly=True, samesite="strict", secure=_https(request))
     return response
+
+
+def me(request: Request):
+    """Whether the caller is the admin, so the page knows which screens to show. The
+    server decides what they may do either way; this is only for what to draw."""
+    return J({"admin": auth.principal(request).admin})
 
 
 def logout(request: Request):

@@ -33,7 +33,20 @@ unbounded. So Google here answers *who*, and nothing more.
   per-person cap, so no route around one is a route around the other. It never applies
   to the admin.
 
+- **The admin signs in with Google as well.** `PLATFORM_ADMIN_EMAILS` lists the
+  addresses that are the admin: no cap, no ceiling, every route. The login page then
+  has no token box at all, and the **People** screen is how the admin invites, sets
+  caps and revokes -- so nothing about running the platform needs a pasted secret. The
+  token stays for scripts, which cannot use a browser.
+
 ## Consequences
+
+**An admin login is only as good as the list, and the list is read every time.** The
+address is checked against the setting on each request, not remembered from sign-in, so
+removing someone and restarting ends their access immediately -- there is no login left
+to hunt down. The cost is that the setting is a security boundary kept in an
+environment file: a typo there can make a stranger the admin, which is why the matching
+is exact, trimmed and case-folded, and blank entries match nothing.
 
 **Emails are stored.** Personal data, in the database and its dumps. It is the address
 the admin typed, and it is the only thing about a person that Google adds.

@@ -50,14 +50,25 @@ def create(label: str, cap_cents: int | None = None, *,
 def resolve(secret: str) -> dict | None:
     """The live person behind a presented secret, or None.
 
-    A key's own secret, or the login a Google sign-in handed out. Either way a
-    revoked key does not resolve, which is what ends every login at once.
+    A key's own secret, or the login a Google sign-in handed out -- for a guest, or
+    for an admin address (`"admin": True`). Either way a revoked key, or an address
+    taken off the admin list, does not resolve, which is what ends every login at once.
     """
     if secret.startswith(LOGIN_PREFIX):
-        return db.one("""SELECT k.id, k.label, k.spend_cap_cents
-                         FROM logins l JOIN api_keys k ON k.id = l.key_id
-                         WHERE l.token_hash = %s AND l.expires_at > now()
-                           AND k.revoked_at IS NULL""", _hash(secret))
+        row = db.one("""SELECT l.key_id, l.admin_email, k.label, k.spend_cap_cents,
+                               k.revoked_at
+                        FROM logins l LEFT JOIN api_keys k ON k.id = l.key_id
+                        WHERE l.token_hash = %s AND l.expires_at > now()""", _hash(secret))
+        if row is None:
+            return None
+        if row["admin_email"] is not None:
+            # still on the list? Checked now, not when they signed in
+            return ({"id": ADMIN, "admin": True, "label": row["admin_email"]}
+                    if row["admin_email"] in admin_emails() else None)
+        if row["revoked_at"] is not None:
+            return None
+        return {"id": row["key_id"], "label": row["label"],
+                "spend_cap_cents": row["spend_cap_cents"]}
     if not secret.startswith(PREFIX):
         return None
     return db.one("""SELECT id, label, spend_cap_cents FROM api_keys
@@ -70,13 +81,24 @@ def by_email(email: str) -> dict | None:
                      WHERE lower(email) = %s AND revoked_at IS NULL""", email.lower())
 
 
-def login(key_id: str) -> str:
-    """Sign a person in: a new credential for their browser. Returned once."""
+def admin_emails() -> set[str]:
+    """`PLATFORM_ADMIN_EMAILS`: comma-separated addresses that sign in as the admin.
+    Lowercased and trimmed, blanks dropped -- so an empty setting is an empty set, and
+    nothing, a blank address included, can match it. Read each time, so a change takes
+    effect on restart without anyone being logged out by hand."""
+    raw = os.environ.get("PLATFORM_ADMIN_EMAILS", "")
+    return {e.strip().lower() for e in raw.split(",") if e.strip()}
+
+
+def login(key_id: str | None = None, *, admin_email: str | None = None) -> str:
+    """Sign someone in: a new credential for their browser. Returned once. For a
+    person (`key_id`) or for an admin address -- the admin is not a key."""
+    assert (key_id is None) != (admin_email is None), "a login is for one or the other"
     db.q("DELETE FROM logins WHERE expires_at < now()")       # sweep as we go
     secret = LOGIN_PREFIX + secrets.token_urlsafe(32)
-    db.q("""INSERT INTO logins (token_hash, key_id, expires_at)
-            VALUES (%s, %s, now() + make_interval(days => %s))""",
-         _hash(secret), key_id, LOGIN_DAYS)
+    db.q("""INSERT INTO logins (token_hash, key_id, admin_email, expires_at)
+            VALUES (%s, %s, %s, now() + make_interval(days => %s))""",
+         _hash(secret), key_id, admin_email, LOGIN_DAYS)
     return secret
 
 

@@ -119,7 +119,7 @@ class BearerToken(BaseHTTPMiddleware):
             if row is None:
                 return J({"error": "unauthorized"}, status_code=401,
                          headers={"www-authenticate": "Bearer"})
-            who = Principal(row["id"], False)
+            who = Principal(row["id"], bool(row.get("admin")))
         request.state.principal = who
 
         if not who.admin and (request.url.path.startswith("/v1/keys")

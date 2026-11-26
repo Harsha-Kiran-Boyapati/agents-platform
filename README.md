@@ -91,7 +91,12 @@ against a cap, not sandbox time.
 
 #### Signing in with Google (ADR-0014)
 
-Instead of handing someone a key, invite their email and they sign in with Google:
+You sign in as the admin with Google too: put your address in `PLATFORM_ADMIN_EMAILS`
+(comma-separated), and the login page needs no token. The **People** screen is where you
+invite someone, set their cap, and revoke them. The token still works for scripts.
+
+Instead of handing someone a key, invite their email and they sign in with Google. From
+the People screen, or from the API:
 
 ```bash
 curl -X POST https://agents.example.com/v1/keys -H "authorization: Bearer $PLATFORM_API_TOKEN" \

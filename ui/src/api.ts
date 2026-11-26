@@ -67,7 +67,19 @@ async function all<T>(path: string, cap = 25): Promise<T[] & { capped?: boolean 
   return Object.assign(rows, { capped: true });
 }
 
+/** One invited person, as the admin sees them. */
+export type Person = {
+  id: string; label: string; email: string | null; spend_cap_cents: number;
+  spent_cents: number; created_at: string; revoked_at: string | null;
+};
+
 export const api = {
+  /** Whether the caller is the admin: which screens to draw, not what they may do. */
+  me: () => req<{ admin: boolean }>('/me'),
+  people: () => req<{ data: Person[] }>('/keys').then(x => x.data),
+  invite: (b: { email: string; spend_cap_cents?: number }) => req<Person>('/keys', b),
+  setCap: (id: string, spend_cap_cents: number) => req<Person>(`/keys/${id}`, { spend_cap_cents }),
+  revokePerson: (id: string) => req<Person>(`/keys/${id}/revoke`, {}),
   agents: () => all<Agent>('/agents'),
   agent: (id: string) => req<Agent>(`/agents/${id}`),
   createAgent: (b: { name: string; system?: string | null; model?: string }) =>

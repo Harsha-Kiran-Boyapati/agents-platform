@@ -126,7 +126,7 @@ Five tables, in `store/schema.sql`, all created idempotently on API start.
 | `session_threads` | Lines of conversation in a session | Exactly one *primary* thread per session today (see §14). Its id is the Temporal workflow id. |
 | `events` | The log | `UNIQUE (session_id, processed_at)`; `processed_at` NULL means "never happened" |
 | `api_keys` | Invite keys | `key_hash` (SHA-256, never the secret; NULL for an email-only invite), `email` (unique among live invites), `spend_cap_cents`, `spent_deleted_usd`, `revoked_at` |
-| `logins` | What a browser holds after Google sign-in | `token_hash` (SHA-256), `key_id` (the owner), `expires_at`; deleted with the key |
+| `logins` | What a browser holds after Google sign-in | `token_hash` (SHA-256), `key_id` (the owner) **or** `admin_email` for an admin, `expires_at`; deleted with the key |
 
 Ids are prefixed random strings: `agent_`, `sesn_`, `sthr_`, `sevt_`, `key_`
 (`store/ids.py`).
@@ -510,7 +510,9 @@ bounded by the window rather than by session age.
 
 ADR-0013 and ADR-0014. Two kinds of caller:
 
-- **Admin** — the configured `PLATFORM_API_TOKEN`. Sees and does everything. With the
+- **Admin** — either the configured `PLATFORM_API_TOKEN` (for scripts), or a Google
+  account listed in `PLATFORM_ADMIN_EMAILS`, which signs in like anyone else and is the
+  admin. Sees and does everything, with no cap and no ceiling. With the
   variable unset, `/v1` is **open** and the server says so at startup; that is for local
   development only.
 - **An invite key** — one person the admin has let in, reached by a `plat_…` secret
@@ -523,10 +525,14 @@ token (signature, expiry, issuer, **audience = `GOOGLE_CLIENT_ID`**); the addres
 `email_verified` and match a live invite; then the server mints its own login
 (`sess_…`, 30 days, SHA-256 in `logins`, one row per device) and sets it as an `HttpOnly`
 `SameSite=Strict` cookie, `Secure` behind HTTPS. Google's token is never the credential,
-so revoking a key ends all its logins at once. An address nobody invited gets a 403
+so revoking a key ends all its logins at once. A listed admin address is checked against
+the setting on **every request**, not when it signed in, so taking it off the list ends
+that login at once; it wins over an invite for the same address. An address nobody invited gets a 403
 `not_invited` and no cookie. `POST /auth/logout` ends the login server-side;
 `GET /auth/config` tells the page the (public) client id, or null if Google is not
-configured, in which case none of this exists.
+configured, in which case none of this exists and the page asks for the token instead.
+`GET /v1/me` says whether the caller is the admin, which only decides which screens are
+drawn; the **People** screen (admin only) invites by email, sets caps and revokes.
 
 The credential travels as `Authorization: Bearer …` **or** as a `platform_token`
 `SameSite=Strict` cookie, because `EventSource` cannot send headers and the stream is the
@@ -607,6 +613,7 @@ brought back the API and left Postgres and Temporal down.
 | `PLATFORM_DEFAULT_CAP_CENTS` / `PLATFORM_MAX_RUNNING` / `PLATFORM_MAX_SESSIONS_PER_HOUR` | 100 / 2 / 20 | invite-key policy |
 | `PLATFORM_TOTAL_CAP_CENTS` | unset = none (1000 in compose) | ceiling over all guests together |
 | `GOOGLE_CLIENT_ID` | unset = no Google sign-in | the OAuth web client id; public |
+| `PLATFORM_ADMIN_EMAILS` | unset = none | comma-separated Google addresses that sign in as the admin |
 | `PLATFORM_PORT` / `PLATFORM_DOMAIN` / `POSTGRES_PASSWORD` | 8080 / — / `platform` | compose |
 
 ---

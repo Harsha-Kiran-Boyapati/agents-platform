@@ -157,7 +157,8 @@ def test_only_the_admin_can_invite(client, made):
 def test_an_invited_person_signs_in_and_what_they_create_is_theirs(client, made, google):
     invite(client, made, "alice@example.com", label="Alice")
     r = sign_in(client, google, "alice@example.com")
-    assert r.status_code == 200 and r.json() == {"label": "Alice", "email": "alice@example.com"}
+    assert r.status_code == 200 and r.json() == {"label": "Alice", "email": "alice@example.com",
+                                                 "admin": False}
     # the cookie alone is the credential: no header
     assert client.get("/v1/agents").status_code == 200
     mine = client.post("/v1/agents", json={"name": "alices"})
@@ -369,3 +370,108 @@ def test_the_ceiling_remembers_what_deleted_sessions_spent(client, made, google,
     other = make_session(client, made, t)
     with pytest.raises(client_mod.BudgetReached):
         ask(other, monkeypatch)
+
+
+# ---- the admin signs in with Google too (no pasted token needed)
+@pytest.fixture
+def admins(monkeypatch):
+    def set_(value):
+        monkeypatch.setenv("PLATFORM_ADMIN_EMAILS", value)
+    return set_
+
+
+def admin_login(client, google, email="boss@example.com"):
+    r = sign_in(client, google, email)
+    assert r.status_code == 200, r.text
+    return client.cookies.get(auth.COOKIE)
+
+
+def test_an_admin_email_signs_in_as_the_admin(client, made, google, admins):
+    admins("boss@example.com")
+    r = sign_in(client, google, "boss@example.com")
+    assert r.status_code == 200 and r.json()["admin"] is True
+    assert client.get("/v1/me").json() == {"admin": True}
+    assert client.get("/v1/keys").status_code == 200        # the admin-only surface
+    mine = client.post("/v1/agents", json={"name": "bosses"})
+    made["agents"].append(mine.json()["id"])
+    assert db.one("SELECT owner FROM agents WHERE id = %s", mine.json()["id"])["owner"] == "admin"
+
+
+def test_the_admin_sees_what_guests_made_and_a_guest_does_not_see_the_admin(client, made, google, admins):
+    admins("boss@example.com")
+    invite(client, made, "alice@example.com")
+    sign_in(client, google, "alice@example.com")
+    alice = client.cookies.get(auth.COOKIE)
+    client.cookies.clear()
+    theirs = make_session(client, made, alice)
+    admin = admin_login(client, google)
+    client.cookies.clear()
+    assert client.get(f"/v1/sessions/{theirs}", headers=bearer(admin)).status_code == 200
+    assert theirs in [s["id"] for s in client.get("/v1/sessions", headers=bearer(admin)).json()["data"]]
+    # and the reverse: a guest is not the admin, and cannot reach the admin's surface
+    assert client.get("/v1/me", headers=bearer(alice)).json() == {"admin": False}
+    assert client.get("/v1/keys", headers=bearer(alice)).status_code == 404
+
+
+def test_only_listed_addresses_are_admin_and_matching_ignores_case_and_spacing(client, made, google, admins):
+    admins("  Boss@Example.com , second@example.com ,, ")
+    assert client.post("/auth/google", json={"credential": google("BOSS@example.COM")}).json()["admin"] is True
+    client.cookies.clear()
+    assert client.post("/auth/google", json={"credential": google("second@example.com")}).json()["admin"] is True
+    client.cookies.clear()
+    r = sign_in(client, google, "third@example.com")
+    assert r.status_code == 403 and r.json()["error"] == "not_invited"
+
+
+def test_with_no_admin_list_nobody_is_admin_not_even_a_blank_address(client, made, google, admins, monkeypatch):
+    monkeypatch.delenv("PLATFORM_ADMIN_EMAILS", raising=False)
+    assert sign_in(client, google, "boss@example.com").status_code == 403
+    admins("")
+    assert sign_in(client, google, "boss@example.com").status_code == 403
+    assert client.post("/auth/google", json={"credential": google("")}).status_code == 401
+
+
+def test_removing_an_admin_from_the_list_ends_their_login_at_once(client, made, google, admins):
+    admins("boss@example.com")
+    token = admin_login(client, google)
+    client.cookies.clear()
+    assert client.get("/v1/keys", headers=bearer(token)).status_code == 200
+    admins("someone-else@example.com")              # the setting changes; no one is logged out by hand
+    assert client.get("/v1/keys", headers=bearer(token)).status_code == 401
+
+
+def test_an_unverified_address_is_never_admin_even_when_listed(client, made, google, admins):
+    admins("boss@example.com")
+    r = sign_in(client, google, "boss@example.com", verified=False)
+    assert r.status_code == 401 and "set-cookie" not in r.headers
+
+
+def test_admin_wins_when_the_same_address_is_also_an_invite(client, made, google, admins):
+    admins("boss@example.com")
+    invite(client, made, "boss@example.com", spend_cap_cents=1)
+    assert sign_in(client, google, "boss@example.com").json()["admin"] is True
+    assert client.get("/v1/me").json() == {"admin": True}
+
+
+def test_an_admin_login_is_hashed_at_rest_and_signs_out(client, made, google, admins):
+    admins("boss@example.com")
+    token = admin_login(client, google)
+    rows = db.q("SELECT * FROM logins WHERE admin_email = %s", "boss@example.com")
+    assert rows and rows[0]["key_id"] is None and token not in " ".join(str(v) for v in rows[0].values())
+    client.post("/auth/logout")
+    assert client.get("/v1/keys", headers=bearer(token)).status_code == 401
+    db.q("DELETE FROM logins WHERE admin_email = %s", "boss@example.com")
+
+
+def test_the_admin_has_no_cap_and_no_ceiling_when_signed_in_with_google(client, made, google, admins, monkeypatch):
+    admins("boss@example.com")
+    monkeypatch.setenv("PLATFORM_TOTAL_CAP_CENTS", "1")
+    token = admin_login(client, google)
+    client.cookies.clear()
+    sid = make_session(client, made, token)
+    spend(sid, "50")
+    assert ask(sid, monkeypatch).stop_reason == "end_turn"
+
+
+def test_a_pasted_admin_token_still_works_for_scripts(client, made):
+    assert client.get("/v1/me", headers=bearer(ADMIN)).json() == {"admin": True}

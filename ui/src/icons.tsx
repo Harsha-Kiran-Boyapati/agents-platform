@@ -39,3 +39,6 @@ export const IDocs = () => <Svg><g {...s}>
 export const ISignOut = () => <Svg><g {...s}>
   <path d="M6.5 2.5H4a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 4 13.5h2.5" />
   <path d="M10 5.2 12.8 8 10 10.8M12.6 8H6.4" /></g></Svg>
+export const IPeople = () => <Svg><g {...s}>
+  <circle cx="6" cy="5.4" r="2.1" /><path d="M2 13a4 4 0 0 1 8 0" />
+  <path d="M10.6 3.6a2.1 2.1 0 0 1 0 3.6M12 9.4a4 4 0 0 1 2 3.6" /></g></Svg>
