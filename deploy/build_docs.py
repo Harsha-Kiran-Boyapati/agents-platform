@@ -39,9 +39,6 @@ PAGES = [
      "reference it is modelled on."),
     ("CONTEXT.md", "glossary", "Glossary",
      "What each word means here: agent, session, thread, turn, event, projection."),
-    ("docs/ACCEPTANCE.md", "acceptance", "What \"done\" means",
-     "The eight checks that define working, and the results against the live "
-     "deployment."),
 ]
 ADR_DIR = "docs/adr"
 
