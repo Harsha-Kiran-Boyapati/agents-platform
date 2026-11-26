@@ -270,6 +270,10 @@ def _render(text: str, *, src: str, by_src: dict[str, dict], base: str) -> tuple
     toc = _toc(sections)
     if toc:
         body = _CONTENTS.sub("", body, count=1)
+    # `a \| b` is how a pipe is written inside a table cell; GitHub drops the backslash
+    # when it renders, this library leaves it, so it would show on the page
+    body = re.sub(r"(?<!<pre>)<code>(.*?)</code>",
+                  lambda m: "<code>" + m.group(1).replace("\\|", "|") + "</code>", body)
     # a wide table scrolls on its own instead of widening the page
     body = body.replace("<table>", '<div class="tscroll"><table>').replace("</table>", "</table></div>")
     return body, toc

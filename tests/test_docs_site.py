@@ -131,6 +131,14 @@ def test_a_page_with_sections_gets_an_on_this_page_list_instead_of_a_run_on_cont
     assert "On this page" not in _html(out, ""), "the index has no sections to list"
 
 
+def test_an_escaped_pipe_in_a_table_cell_shows_as_a_pipe(site):
+    out, slugs = site
+    h = _html(out, "architecture")
+    assert "<code>start(handle | None) → instance</code>" in h
+    for slug in slugs:
+        assert "\\|" not in _html(out, slug), f"{slug}: a backslash-pipe shows on the page"
+
+
 def test_every_page_has_a_way_to_the_next_one(site):
     out, slugs = site
     assert 'class="pager"' in _html(out, slugs[0])
