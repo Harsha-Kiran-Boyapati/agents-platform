@@ -9,7 +9,7 @@
 # git, and holds the secrets.
 set -euo pipefail
 
-HOST="${DEPLOY_HOST:-root@209.38.137.159}"
+HOST="${DEPLOY_HOST:-root@129.121.169.86}"
 KEY="${DEPLOY_KEY:-$HOME/.ssh/id_ed25519_hermes}"
 DIR="${DEPLOY_DIR:-/opt/agents-platform}"
 SSH=(ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10)
