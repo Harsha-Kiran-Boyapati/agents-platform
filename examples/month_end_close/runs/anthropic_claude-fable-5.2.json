@@ -1,0 +1,17 @@
+{
+ "model": "anthropic/claude-fable-5.2",
+ "session": "sesn_aee70f42e2ec4ff4902683",
+ "seconds": 126,
+ "tool_calls": 3,
+ "model_requests": 5,
+ "cost_usd": 0.820512,
+ "session_total_cents": null,
+ "input_tokens": null,
+ "output_tokens": null,
+ "before_the_human": {
+  "parsed": false
+ },
+ "final": {
+  "parsed": false
+ }
+}

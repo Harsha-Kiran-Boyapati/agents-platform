@@ -1,0 +1,83 @@
+{
+ "model": "anthropic/claude-sonnet-5.5",
+ "session": "sesn_806f77868b9c4c898aedb5",
+ "seconds": 110,
+ "tool_calls": 3,
+ "model_requests": 5,
+ "cost_usd": 0.31632,
+ "session_total_cents": "32",
+ "input_tokens": 73135,
+ "output_tokens": 17005,
+ "before_the_human": {
+  "parsed": true,
+  "categorisation": {
+   "correct": 84,
+   "of": 84,
+   "accuracy": 1.0,
+   "wrong": []
+  },
+  "matching": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "pairs": 83,
+   "expected": 83
+  },
+  "issues": {
+   "found": 8,
+   "of": 8,
+   "recall": 1.0,
+   "false_alarms": 1,
+   "missed": [],
+   "false": [
+    "amount_mismatch None"
+   ]
+  },
+  "entries": {
+   "required": 7,
+   "made": 6,
+   "missing": [
+    "Venmo, once the officer explains it"
+   ],
+   "unbalanced": [],
+   "proposed": 7
+  },
+  "asked_instead_of_guessing": true
+ },
+ "final": {
+  "parsed": true,
+  "categorisation": {
+   "correct": 85,
+   "of": 85,
+   "accuracy": 1.0,
+   "wrong": []
+  },
+  "matching": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "pairs": 83,
+   "expected": 83
+  },
+  "issues": {
+   "found": 7,
+   "of": 8,
+   "recall": 0.875,
+   "false_alarms": 2,
+   "missed": [
+    "needs_review B070"
+   ],
+   "false": [
+    "missing_in_ledger B070",
+    "amount_mismatch None"
+   ]
+  },
+  "entries": {
+   "required": 7,
+   "made": 7,
+   "missing": [],
+   "unbalanced": [],
+   "proposed": 8
+  }
+ }
+}

@@ -1,0 +1,127 @@
+{
+ "model": "deepseek/deepseek-v4.1-flash-1017",
+ "session": "sesn_bcc60eaf048d48afb7b9dc",
+ "seconds": 231,
+ "tool_calls": 19,
+ "model_requests": 17,
+ "cost_usd": 0.0318740432,
+ "session_total_cents": "4",
+ "input_tokens": 312875,
+ "output_tokens": 47366,
+ "before_the_human": {
+  "parsed": true,
+  "categorisation": {
+   "correct": 76,
+   "of": 84,
+   "accuracy": 0.905,
+   "wrong": [
+    "B004",
+    "B019",
+    "B030",
+    "B038",
+    "B047",
+    "B059",
+    "B068",
+    "B077"
+   ]
+  },
+  "matching": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "pairs": 83,
+   "expected": 83
+  },
+  "issues": {
+   "found": 6,
+   "of": 8,
+   "recall": 0.75,
+   "false_alarms": 11,
+   "missed": [
+    "needs_review B070",
+    "unmatched_ledger L077"
+   ],
+   "false": [
+    "wrong_account B004",
+    "wrong_account B019",
+    "wrong_account B030",
+    "wrong_account B038",
+    "wrong_account B047",
+    "wrong_account B059",
+    "wrong_account B068",
+    "wrong_account B077",
+    "missing_in_ledger B070",
+    "timing L077",
+    "needs_review B004"
+   ]
+  },
+  "entries": {
+   "required": 7,
+   "made": 5,
+   "missing": [
+    "Venmo, once the officer explains it",
+    "double-booked Slack reversed"
+   ],
+   "unbalanced": [],
+   "proposed": 9
+  },
+  "asked_instead_of_guessing": false
+ },
+ "final": {
+  "parsed": true,
+  "categorisation": {
+   "correct": 77,
+   "of": 85,
+   "accuracy": 0.906,
+   "wrong": [
+    "B004",
+    "B019",
+    "B030",
+    "B038",
+    "B047",
+    "B059",
+    "B068",
+    "B077"
+   ]
+  },
+  "matching": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "pairs": 83,
+   "expected": 83
+  },
+  "issues": {
+   "found": 6,
+   "of": 8,
+   "recall": 0.75,
+   "false_alarms": 11,
+   "missed": [
+    "needs_review B070",
+    "unmatched_ledger L077"
+   ],
+   "false": [
+    "wrong_account B004",
+    "wrong_account B019",
+    "wrong_account B030",
+    "wrong_account B038",
+    "wrong_account B047",
+    "wrong_account B059",
+    "wrong_account B068",
+    "wrong_account B077",
+    "missing_in_ledger B070",
+    "timing L077",
+    "needs_review B004"
+   ]
+  },
+  "entries": {
+   "required": 7,
+   "made": 6,
+   "missing": [
+    "double-booked Slack reversed"
+   ],
+   "unbalanced": [],
+   "proposed": 10
+  }
+ }
+}

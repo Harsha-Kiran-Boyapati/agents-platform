@@ -1,0 +1,104 @@
+```json
+{
+  "categorisation": {
+    "B001": "5600", "B002": "5300", "B003": "5300", "B004": "1100", "B005": "1200",
+    "B006": "5100", "B007": "5400", "B008": "5100", "B009": "5400", "B010": "1200",
+    "B011": "1200", "B012": "1200", "B013": "5000", "B014": "5400", "B015": "5400",
+    "B016": "5300", "B017": "5100", "B018": "5300", "B019": "1100", "B020": "5300",
+    "B021": "5300", "B022": "5400", "B023": "5300", "B024": "5100", "B025": "5300",
+    "B026": "1200", "B027": "1200", "B028": "5100", "B029": "5400", "B030": "1100",
+    "B031": "5400", "B032": "5300", "B033": "5300", "B034": "5400", "B035": "5400",
+    "B036": "5700", "B037": "5300", "B038": "1100", "B039": "5600", "B040": "5300",
+    "B041": "5300", "B042": "5300", "B043": "5200", "B044": "5400", "B045": "5400",
+    "B046": "5300", "B047": "1100", "B048": "5400", "B049": "5400", "B050": "5300",
+    "B051": "5300", "B052": "5400", "B053": "5100", "B054": "1200", "B055": "5300",
+    "B056": "5400", "B057": "5300", "B058": "5700", "B059": "1100", "B060": "5400",
+    "B061": "5400", "B062": "5400", "B063": "1200", "B064": "5300", "B065": "5600",
+    "B066": "5400", "B067": "5300", "B068": "1100", "B069": "5400", "B070": "2100",
+    "B071": "5300", "B072": "5400", "B073": "5300", "B074": "5300", "B075": "5300",
+    "B076": "5300", "B077": "1100", "B078": "5300", "B079": "5300", "B080": "5400",
+    "B081": "5400", "B082": "5200", "B083": "5400", "B084": "5100", "B085": "5500"
+  },
+  "matches": [
+    ["B001", "L001"], ["B002", "L002"], ["B003", "L005"], ["B004", "L004"], ["B005", "L003"],
+    ["B006", "L008"], ["B007", "L006"], ["B008", "L007"], ["B009", "L009"], ["B010", "L019"],
+    ["B011", "L011"], ["B012", "L012"], ["B013", "L010"], ["B014", "L018"], ["B015", "L013"],
+    ["B016", "L015"], ["B017", "L025"], ["B018", "L017"], ["B019", "L014"], ["B020", "L016"],
+    ["B021", "L023"], ["B022", "L027"], ["B023", "L029"], ["B024", "L020"], ["B025", "L022"],
+    ["B026", "L026"], ["B027", "L031"], ["B028", "L024"], ["B029", "L028"], ["B030", "L032"],
+    ["B031", "L030"], ["B032", "L033"], ["B033", "L037"], ["B034", "L034"], ["B035", "L035"],
+    ["B036", "L036"], ["B037", "L040"], ["B038", "L038"], ["B039", "L045"], ["B040", "L039"],
+    ["B041", "L046"], ["B042", "L042"], ["B043", "L041"], ["B044", "L043"], ["B045", "L044"],
+    ["B046", "L052"], ["B047", "L047"], ["B048", "L050"], ["B049", "L054"], ["B050", "L049"],
+    ["B051", "L048"], ["B052", "L053"], ["B053", "L051"], ["B054", "L057"], ["B055", "L055"],
+    ["B056", "L062"], ["B057", "L058"], ["B058", "L056"], ["B059", "L061"], ["B060", "L065"],
+    ["B061", "L059"], ["B062", "L063"], ["B063", "L060"], ["B064", "L064"], ["B065", "L068"],
+    ["B066", "L066"], ["B067", "L067"], ["B068", "L070"], ["B069", "L072"], ["B071", "L071"],
+    ["B072", "L069"], ["B073", "L076"], ["B074", "L075"], ["B075", "L073"], ["B076", "L074"],
+    ["B077", "L080"], ["B078", "L082"], ["B079", "L081"], ["B080", "L078"], ["B081", "L079"],
+    ["B082", "L084"], ["B083", "L083"], ["B084", "L085"]
+  ],
+  "exceptions": [
+    {"type": "wrong_account", "bank_id": "B004", "ledger_id": "L004", "note": "Net payout booked as revenue instead of clearing."},
+    {"type": "timing", "bank_id": "B004", "ledger_id": "L004", "note": "Payout includes 1354.32 of September net charges; verify opening clearing balance before any September adjustment."},
+    {"type": "amount_mismatch", "bank_id": "B013", "ledger_id": "L010", "note": "AWS outflow understated by 45.00."},
+    {"type": "wrong_account", "bank_id": "B019", "ledger_id": "L014", "note": "Net payout booked as revenue instead of clearing."},
+    {"type": "duplicate", "bank_id": "B024", "ledger_id": "L021", "note": "Duplicate Slack posting; retain L020."},
+    {"type": "wrong_account", "bank_id": "B030", "ledger_id": "L032", "note": "Net payout booked as revenue instead of clearing."},
+    {"type": "wrong_account", "bank_id": "B038", "ledger_id": "L038", "note": "Net payout booked as revenue instead of clearing."},
+    {"type": "wrong_account", "bank_id": "B047", "ledger_id": "L047", "note": "Net payout booked as revenue instead of clearing."},
+    {"type": "wrong_account", "bank_id": "B053", "ledger_id": "L051", "note": "OpenAI API usage booked to meals instead of software."},
+    {"type": "wrong_account", "bank_id": "B059", "ledger_id": "L061", "note": "Net payout booked as revenue instead of clearing."},
+    {"type": "wrong_account", "bank_id": "B066", "ledger_id": "L066", "note": "Uber trip booked to office instead of travel."},
+    {"type": "wrong_account", "bank_id": "B068", "ledger_id": "L070", "note": "Net payout booked as revenue instead of clearing."},
+    {"type": "missing_in_ledger", "bank_id": "B070", "ledger_id": null, "note": "Confirmed founder reimbursement not recorded; charge to Due to Officer."},
+    {"type": "wrong_account", "bank_id": "B077", "ledger_id": "L080", "note": "Net payout booked as revenue instead of clearing."},
+    {"type": "timing", "bank_id": "B084", "ledger_id": "L085", "note": "October GitHub withdrawal posted in November."},
+    {"type": "missing_in_ledger", "bank_id": "B085", "ledger_id": null, "note": "October bank maintenance fee not recorded."},
+    {"type": "unmatched_ledger", "bank_id": null, "ledger_id": "L077", "note": "Outstanding cheque; reconciling item only, no entry."}
+  ],
+  "journal_entries": [
+    {"memo": "Correct AWS posting L010", "lines": [
+      {"account": "5000", "debit": "45.00", "credit": "0.00"},
+      {"account": "1000", "debit": "0.00", "credit": "45.00"}
+    ]},
+    {"memo": "Reverse duplicate Slack L021", "lines": [
+      {"account": "1000", "debit": "312.50", "credit": "0.00"},
+      {"account": "5100", "debit": "0.00", "credit": "312.50"}
+    ]},
+    {"memo": "Reclassify OpenAI API L051", "lines": [
+      {"account": "5100", "debit": "842.17", "credit": "0.00"},
+      {"account": "5300", "debit": "0.00", "credit": "842.17"}
+    ]},
+    {"memo": "Reclassify Uber L066", "lines": [
+      {"account": "5400", "debit": "23.14", "credit": "0.00"},
+      {"account": "5600", "debit": "0.00", "credit": "23.14"}
+    ]},
+    {"memo": "Record GitHub on 2026-10-31", "lines": [
+      {"account": "5100", "debit": "84.00", "credit": "0.00"},
+      {"account": "1000", "debit": "0.00", "credit": "84.00"}
+    ]},
+    {"memo": "Reverse original GitHub posting L085 on 2026-11-02", "lines": [
+      {"account": "1000", "debit": "84.00", "credit": "0.00"},
+      {"account": "5100", "debit": "0.00", "credit": "84.00"}
+    ]},
+    {"memo": "Record October bank maintenance fee B085", "lines": [
+      {"account": "5500", "debit": "30.00", "credit": "0.00"},
+      {"account": "1000", "debit": "0.00", "credit": "30.00"}
+    ]},
+    {"memo": "October: reclassify po_001 through po_008 payout credits from revenue to Stripe clearing", "lines": [
+      {"account": "4000", "debit": "7958.68", "credit": "0.00"},
+      {"account": "1100", "debit": "0.00", "credit": "7958.68"}
+    ]},
+    {"memo": "October: record gross Stripe revenue and fees for October charges only", "lines": [
+      {"account": "1100", "debit": "6604.36", "credit": "0.00"},
+      {"account": "5500", "debit": "208.64", "credit": "0.00"},
+      {"account": "4000", "debit": "0.00", "credit": "6813.00"}
+    ]},
+    {"memo": "Record October founder reimbursement B070", "lines": [
+      {"account": "2100", "debit": "450.00", "credit": "0.00"},
+      {"account": "1000", "debit": "0.00", "credit": "450.00"}
+    ]}
+  ]
+}
+```

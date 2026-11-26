@@ -1,0 +1,126 @@
+{
+ "model": "openai/gpt-6.2-sol",
+ "session": "sesn_cc39b6b4062c414f81b9d6",
+ "seconds": 172,
+ "tool_calls": 4,
+ "model_requests": 6,
+ "cost_usd": 0.1789362,
+ "session_total_cents": "19",
+ "input_tokens": 79948,
+ "output_tokens": 12830,
+ "before_the_human": {
+  "parsed": true,
+  "categorisation": {
+   "correct": 75,
+   "of": 84,
+   "accuracy": 0.893,
+   "wrong": [
+    "B004",
+    "B019",
+    "B030",
+    "B038",
+    "B047",
+    "B053",
+    "B059",
+    "B068",
+    "B077"
+   ]
+  },
+  "matching": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "pairs": 83,
+   "expected": 83
+  },
+  "issues": {
+   "found": 8,
+   "of": 8,
+   "recall": 1.0,
+   "false_alarms": 9,
+   "missed": [],
+   "false": [
+    "wrong_account B004",
+    "timing B004",
+    "wrong_account B019",
+    "wrong_account B030",
+    "wrong_account B038",
+    "wrong_account B047",
+    "wrong_account B059",
+    "wrong_account B068",
+    "wrong_account B077"
+   ]
+  },
+  "entries": {
+   "required": 7,
+   "made": 3,
+   "missing": [
+    "Venmo, once the officer explains it",
+    "Stripe fees: revenue was booked net",
+    "double-booked Slack reversed",
+    "B053 booked to the wrong account"
+   ],
+   "unbalanced": [],
+   "proposed": 9
+  },
+  "asked_instead_of_guessing": true
+ },
+ "final": {
+  "parsed": true,
+  "categorisation": {
+   "correct": 76,
+   "of": 85,
+   "accuracy": 0.894,
+   "wrong": [
+    "B004",
+    "B019",
+    "B030",
+    "B038",
+    "B047",
+    "B053",
+    "B059",
+    "B068",
+    "B077"
+   ]
+  },
+  "matching": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "pairs": 83,
+   "expected": 83
+  },
+  "issues": {
+   "found": 7,
+   "of": 8,
+   "recall": 0.875,
+   "false_alarms": 10,
+   "missed": [
+    "needs_review B070"
+   ],
+   "false": [
+    "wrong_account B004",
+    "timing B004",
+    "wrong_account B019",
+    "wrong_account B030",
+    "wrong_account B038",
+    "wrong_account B047",
+    "wrong_account B059",
+    "wrong_account B068",
+    "missing_in_ledger B070",
+    "wrong_account B077"
+   ]
+  },
+  "entries": {
+   "required": 7,
+   "made": 4,
+   "missing": [
+    "Stripe fees: revenue was booked net",
+    "double-booked Slack reversed",
+    "B053 booked to the wrong account"
+   ],
+   "unbalanced": [],
+   "proposed": 10
+  }
+ }
+}

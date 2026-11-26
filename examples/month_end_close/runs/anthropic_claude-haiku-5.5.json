@@ -1,0 +1,112 @@
+{
+ "model": "anthropic/claude-haiku-5.5",
+ "session": "sesn_9c04777fb5784ed581efed",
+ "seconds": 355,
+ "tool_calls": 13,
+ "model_requests": 15,
+ "cost_usd": 0.0753309,
+ "session_total_cents": "9",
+ "input_tokens": 369134,
+ "output_tokens": 76835,
+ "before_the_human": {
+  "parsed": true,
+  "categorisation": {
+   "correct": 75,
+   "of": 84,
+   "accuracy": 0.893,
+   "wrong": [
+    "B004",
+    "B019",
+    "B030",
+    "B038",
+    "B047",
+    "B053",
+    "B059",
+    "B068",
+    "B077"
+   ]
+  },
+  "matching": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "pairs": 83,
+   "expected": 83
+  },
+  "issues": {
+   "found": 7,
+   "of": 8,
+   "recall": 0.875,
+   "false_alarms": 2,
+   "missed": [
+    "unmatched_ledger L077"
+   ],
+   "false": [
+    "timing L077",
+    "needs_review None"
+   ]
+  },
+  "entries": {
+   "required": 7,
+   "made": 4,
+   "missing": [
+    "Venmo, once the officer explains it",
+    "double-booked Slack reversed",
+    "B053 booked to the wrong account"
+   ],
+   "unbalanced": [],
+   "proposed": 5
+  },
+  "asked_instead_of_guessing": true
+ },
+ "final": {
+  "parsed": true,
+  "categorisation": {
+   "correct": 76,
+   "of": 85,
+   "accuracy": 0.894,
+   "wrong": [
+    "B004",
+    "B019",
+    "B030",
+    "B038",
+    "B047",
+    "B053",
+    "B059",
+    "B068",
+    "B077"
+   ]
+  },
+  "matching": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "pairs": 83,
+   "expected": 83
+  },
+  "issues": {
+   "found": 6,
+   "of": 8,
+   "recall": 0.75,
+   "false_alarms": 2,
+   "missed": [
+    "needs_review B070",
+    "unmatched_ledger L077"
+   ],
+   "false": [
+    "timing L077",
+    "needs_review None"
+   ]
+  },
+  "entries": {
+   "required": 7,
+   "made": 5,
+   "missing": [
+    "double-booked Slack reversed",
+    "B053 booked to the wrong account"
+   ],
+   "unbalanced": [],
+   "proposed": 6
+  }
+ }
+}
