@@ -125,7 +125,8 @@ Five tables, in `store/schema.sql`, all created idempotently on API start.
 | `sessions` | One row per run | `status` (`idle`/`running`/`terminated`), `agent_snapshot` (the config **frozen at creation**), `fs_snapshot` (the sandbox handle), `budget`, `usage`, `owner`, `archived_at` |
 | `session_threads` | Lines of conversation in a session | Exactly one *primary* thread per session today (see §14). Its id is the Temporal workflow id. |
 | `events` | The log | `UNIQUE (session_id, processed_at)`; `processed_at` NULL means "never happened" |
-| `api_keys` | Invite keys | `key_hash` (SHA-256, never the secret), `spend_cap_cents`, `spent_deleted_usd`, `revoked_at` |
+| `api_keys` | Invite keys | `key_hash` (SHA-256, never the secret; NULL for an email-only invite), `email` (unique among live invites), `spend_cap_cents`, `spent_deleted_usd`, `revoked_at` |
+| `logins` | What a browser holds after Google sign-in | `token_hash` (SHA-256), `key_id` (the owner), `expires_at`; deleted with the key |
 
 Ids are prefixed random strings: `agent_`, `sesn_`, `sthr_`, `sevt_`, `key_`
 (`store/ids.py`).
@@ -507,13 +508,25 @@ bounded by the window rather than by session age.
 
 ## 11. Identity, ownership and limits
 
-ADR-0013. Two kinds of caller:
+ADR-0013 and ADR-0014. Two kinds of caller:
 
 - **Admin** — the configured `PLATFORM_API_TOKEN`. Sees and does everything. With the
   variable unset, `/v1` is **open** and the server says so at startup; that is for local
   development only.
-- **An invite key** (`plat_…`) — issued by the admin per person. Shown once; only its
-  SHA-256 is stored.
+- **An invite key** — one person the admin has let in, reached by a `plat_…` secret
+  (shown once; only its SHA-256 is stored), by **Google sign-in** for an invited email,
+  or both. An invite by email has no secret.
+
+**Google sign-in** (`api/signin.py`, outside `/v1` because it is what you do before you
+have a credential). `POST /auth/google {credential}`: Google's library verifies the ID
+token (signature, expiry, issuer, **audience = `GOOGLE_CLIENT_ID`**); the address must be
+`email_verified` and match a live invite; then the server mints its own login
+(`sess_…`, 30 days, SHA-256 in `logins`, one row per device) and sets it as an `HttpOnly`
+`SameSite=Strict` cookie, `Secure` behind HTTPS. Google's token is never the credential,
+so revoking a key ends all its logins at once. An address nobody invited gets a 403
+`not_invited` and no cookie. `POST /auth/logout` ends the login server-side;
+`GET /auth/config` tells the page the (public) client id, or null if Google is not
+configured, in which case none of this exists.
 
 The credential travels as `Authorization: Bearer …` **or** as a `platform_token`
 `SameSite=Strict` cookie, because `EventSource` cannot send headers and the stream is the
@@ -529,6 +542,7 @@ predates keys belongs to `admin` through a column default.
 | Spend cap per key | 100 cents | `PLATFORM_DEFAULT_CAP_CENTS`; per key at creation; changeable with `POST /v1/keys/{id}` |
 | Running sessions per key | 2 | `PLATFORM_MAX_RUNNING` |
 | New sessions per key per hour | 20 | `PLATFORM_MAX_SESSIONS_PER_HOUR` |
+| Ceiling over all guests together | none in code, 1000 cents in compose | `PLATFORM_TOTAL_CAP_CENTS`; never applies to the admin |
 
 The cap counts **model spend only**, summed from the log across all of a key's
 sessions, plus what its deleted sessions had spent (so deleting cannot reset it). It is
@@ -591,6 +605,8 @@ brought back the API and left Postgres and Temporal down.
 | `E2B_API_KEY` | — | E2B backend |
 | `E2B_SANDBOX_TIMEOUT` | 900 | seconds of idleness before a box pauses |
 | `PLATFORM_DEFAULT_CAP_CENTS` / `PLATFORM_MAX_RUNNING` / `PLATFORM_MAX_SESSIONS_PER_HOUR` | 100 / 2 / 20 | invite-key policy |
+| `PLATFORM_TOTAL_CAP_CENTS` | unset = none (1000 in compose) | ceiling over all guests together |
+| `GOOGLE_CLIENT_ID` | unset = no Google sign-in | the OAuth web client id; public |
 | `PLATFORM_PORT` / `PLATFORM_DOMAIN` / `POSTGRES_PASSWORD` | 8080 / — / `platform` | compose |
 
 ---
@@ -614,9 +630,9 @@ Stated plainly, because a reference that hides them is worse than none.
 - **Paused sandboxes.** A box paused at timeout resumes on the next command. How long
   E2B keeps a paused box nobody returns to is undocumented, so a leaked one is possible.
 - **Commands are limited to 30 s**, and tool results to 64 KiB.
-- **Backups are on the same machine** as the database. Losing the droplet loses the log.
+- **Backups are on the same machine** as the database. Losing the server loses the log.
 - **Temporal's `auto-setup`** is a showcase choice, not a production one.
-- **No signup or recovery.** Invite keys are issued by hand; there is no user account.
+- **No signup or recovery.** The admin invites each person by hand, by email or key; there is no self-service account. Google sign-in matches on the invited email, not on Google's stable account id.
 - **The cap counts model spend only**, and can be overshot by requests in flight.
 
 ---

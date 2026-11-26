@@ -50,9 +50,16 @@ keys.
 _Avoid_: user, tenant, account
 
 **Invite key**:
-A credential the admin issues to one person. It identifies them and carries their
-spending cap. Not a login: there is no signup and nothing to recover.
+One person the admin has let in. It identifies them and carries their spending cap.
+They reach it with a secret the admin hands over, or by signing in with the Google
+account whose email the admin invited, or both. There is no signup: nobody becomes
+a person without the admin choosing them.
 _Avoid_: API key, token, account
+
+**Guest**:
+Any owner but the admin. Each guest has a cap of their own, and all guests together
+share one ceiling. The admin has neither.
+_Avoid_: user, member
 
 ### Time and activity
 

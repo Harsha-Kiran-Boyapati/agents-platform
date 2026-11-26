@@ -104,6 +104,26 @@ CREATE TABLE IF NOT EXISTS api_keys (
     revoked_at        TIMESTAMPTZ
 );
 
+-- A person may be invited by email and signed in with Google (ADR-0014), so a key
+-- need not have a secret: `key_hash` is NULL for one that is reached only through
+-- Google. UNIQUE still holds -- NULLs do not collide. The email is unique among live
+-- invites only, so revoking someone and inviting them again is possible.
+ALTER TABLE api_keys ALTER COLUMN key_hash DROP NOT NULL;
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS email TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS api_keys_email_idx ON api_keys (lower(email))
+    WHERE revoked_at IS NULL;
+
+-- What a browser holds after Google sign-in. One person can be signed in on several
+-- devices, so logins are rows of their own; the key they belong to stays the owner.
+-- Only the hash is stored, as for a key. Deleting the key deletes its logins.
+CREATE TABLE IF NOT EXISTS logins (
+    token_hash TEXT        PRIMARY KEY,
+    key_id     TEXT        NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS logins_key_idx ON logins (key_id);
+
 -- 'admin' is the owner of everything created with the configured token, and of
 -- everything that predates keys -- which is what the DEFAULT gives existing rows.
 ALTER TABLE agents   ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT 'admin';

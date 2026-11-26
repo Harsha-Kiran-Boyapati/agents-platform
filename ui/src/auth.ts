@@ -48,3 +48,41 @@ export function authHeaders(): Record<string, string> {
   const t = token();
   return t ? { authorization: `Bearer ${t}` } : {};
 }
+
+/** The Google client id, if the server has Google sign-in configured. Public by
+ *  design -- the button needs it -- and null on any failure, so a server without
+ *  Google (the local case) just shows the token form. */
+export async function googleClientId(): Promise<string | null> {
+  try {
+    const r = await fetch('/auth/config');
+    return r.ok ? ((await r.json()).google_client_id ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Hand Google's one-time proof to the server, which checks it and, if that address
+ *  was invited, sets the login cookie. `invited: false` is not an error: it is a real
+ *  Google account that nobody has let in, and the page says so. */
+export async function exchangeGoogleCredential(credential: string):
+    Promise<{ ok: true } | { ok: false; invited: boolean; email?: string }> {
+  const r = await fetch('/auth/google', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ credential }),
+  });
+  if (r.ok) {
+    setToken('');                 // a stale pasted token would outrank the new login
+    return { ok: true };
+  }
+  const body = await r.json().catch(() => ({}));
+  return { ok: false, invited: r.status !== 403, email: body.email };
+}
+
+/** End the login on the server -- the cookie is HttpOnly, so only the server can --
+ *  forget any pasted token, and start over at the gate. */
+export async function signOut() {
+  try { await fetch('/auth/logout', { method: 'POST' }); } catch { /* still forget locally */ }
+  setToken('');
+  location.reload();
+}

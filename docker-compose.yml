@@ -88,6 +88,8 @@ services:
       # invite keys (ADR-0013). Defaults here, not just in code: compose passes an
       # unset variable as an empty string, and int("") is a crash at startup.
       PLATFORM_DEFAULT_CAP_CENTS: ${PLATFORM_DEFAULT_CAP_CENTS:-100}
+      PLATFORM_TOTAL_CAP_CENTS: ${PLATFORM_TOTAL_CAP_CENTS:-1000}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       PLATFORM_MAX_RUNNING: ${PLATFORM_MAX_RUNNING:-2}
       PLATFORM_MAX_SESSIONS_PER_HOUR: ${PLATFORM_MAX_SESSIONS_PER_HOUR:-20}
     ports:

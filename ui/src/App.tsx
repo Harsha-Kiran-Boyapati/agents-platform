@@ -1,8 +1,8 @@
-import { type ReactElement, useEffect, useState } from 'react'
+import { type ReactElement, useEffect, useRef, useState } from 'react'
 import { Unauthorized, api } from './api'
-import { setToken, syncCookie } from './auth'
+import { exchangeGoogleCredential, googleClientId, setToken, signOut, syncCookie } from './auth'
 import { useHash } from './hooks'
-import { IAgents, IDocs, IPanel, ISessions } from './icons'
+import { IAgents, IDocs, IPanel, ISessions, ISignOut } from './icons'
 import { Agents } from './screens/Agents'
 import { AgentDetail } from './screens/AgentDetail'
 import { Sessions } from './screens/Sessions'
@@ -29,6 +29,10 @@ function Rail({ section }: { section: string }) {
       <a href="/docs/" target="_blank" rel="noopener" title={open ? undefined : 'Documentation'}>
         <IDocs /><span>Docs</span>
       </a>
+      <button className="railbtn" onClick={signOut}
+              title={open ? undefined : 'Sign out'}>
+        <ISignOut /><span>Sign out</span>
+      </button>
       <button className="railbtn" onClick={toggle}
               title={open ? 'Collapse sidebar' : 'Expand sidebar'}>
         <IPanel /><span>Collapse</span>
@@ -37,15 +41,52 @@ function Rail({ section }: { section: string }) {
   )
 }
 
-/** The token gate.
+/** Google's own button, rendered by their script. We never see a password: what comes
+ *  back is a signed one-time proof, which the server checks and exchanges for a
+ *  login of its own. Whether that person may come in is the server's decision. */
+function GoogleSignIn({ clientId, onDone }: { clientId: string; onDone: () => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    const script = document.createElement('script')
+    script.src = 'https://accounts.google.com/gsi/client'
+    script.async = true
+    script.onload = () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const g = (window as any).google?.accounts?.id
+      if (!g || !box.current) return
+      g.initialize({
+        client_id: clientId,
+        callback: async (resp: { credential: string }) => {
+          const r = await exchangeGoogleCredential(resp.credential)
+          if (r.ok) onDone()
+          else setError(r.invited
+            ? 'Google did not accept that sign-in. Try again.'
+            : `${r.email} is not on the access list yet. Ask the owner to invite that address.`)
+        },
+      })
+      g.renderButton(box.current, { theme: 'outline', size: 'large', text: 'signin_with' })
+    }
+    document.head.appendChild(script)
+    return () => { script.remove() }
+  }, [clientId, onDone])
+  return (<>
+    <div ref={box} />
+    {error && <p className="err">{error}</p>}
+  </>)
+}
+
+/** The gate.
  *
- *  Shown when `/v1` answers 401, not when a token is merely absent: the server
- *  may have no token configured, which is the normal local case, and asking for
- *  one there would be a wall in front of nothing.
+ *  Shown when `/v1` answers 401, not when a credential is merely absent: the server
+ *  may want none, which is the normal local case, and asking there would be a wall in
+ *  front of nothing. Google sign-in appears only if the server has it configured.
  */
 function Gate({ onDone }: { onDone: () => void }) {
   const [value, setValue] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [clientId, setClientId] = useState<string | null>(null)
+  useEffect(() => { googleClientId().then(setClientId) }, [])
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setToken(value)
@@ -61,9 +102,14 @@ function Gate({ onDone }: { onDone: () => void }) {
   return (
     <div className="gate">
       <form onSubmit={submit}>
-        <h1>This platform needs a token</h1>
-        <p>The value of <code>PLATFORM_API_TOKEN</code> on the server.</p>
-        <input autoFocus type="password" value={value} placeholder="token"
+        <h1>{clientId ? 'Sign in' : 'This platform needs a token'}</h1>
+        {clientId && <>
+          <p>Access is by invitation. Sign in with the Google account that was invited.</p>
+          <GoogleSignIn clientId={clientId} onDone={onDone} />
+          <p className="or">or paste a token</p>
+        </>}
+        {!clientId && <p>The value of <code>PLATFORM_API_TOKEN</code> on the server.</p>}
+        <input autoFocus={!clientId} type="password" value={value} placeholder="token"
                onChange={e => { setValue(e.target.value); setError(null) }} />
         <button type="submit" disabled={!value.trim()}>Continue</button>
         {error && <p className="err">{error}</p>}

@@ -20,7 +20,7 @@ class NoCacheStatic(StaticFiles):
 
 from store import db
 
-from . import agents, auth, events, keys, sessions
+from . import agents, auth, events, keys, sessions, signin
 
 _ROOT = pathlib.Path(__file__).parent.parent
 _UI = _ROOT / "ui" / "dist"
@@ -60,6 +60,10 @@ def _unbuilt(request):
     return PlainTextResponse(_NO_BUILD, status_code=503)
 
 routes = [
+    # outside /v1 on purpose: signing in is what you do before you have a credential
+    Route("/auth/config", signin.config, methods=["GET"]),
+    Route("/auth/google", signin.google, methods=["POST"]),
+    Route("/auth/logout", signin.logout, methods=["POST"]),
     Route("/v1/agents", agents.create, methods=["POST"]),
     Route("/v1/agents", agents.list_, methods=["GET"]),
     Route("/v1/agents/{id}", agents.get, methods=["GET"]),

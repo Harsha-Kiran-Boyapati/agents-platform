@@ -83,10 +83,28 @@ they see only what they create, cannot reach anyone else's sessions, and cannot
 spend past their cap. `GET /v1/keys` shows each person's spend; `POST
 /v1/keys/{id}` changes a cap and `/revoke` ends a key at once.
 
-Three settings, all with defaults, set in the server's `.env`:
+Four settings, all with defaults, set in the server's `.env`:
 `PLATFORM_DEFAULT_CAP_CENTS` (100), `PLATFORM_MAX_RUNNING` (2 running sessions per
-key) and `PLATFORM_MAX_SESSIONS_PER_HOUR` (20). Only model spend counts against a
-cap, not sandbox time.
+key), `PLATFORM_MAX_SESSIONS_PER_HOUR` (20) and `PLATFORM_TOTAL_CAP_CENTS`, a ceiling
+over **all guests together** (1000 in compose; unset means none). Only model spend counts
+against a cap, not sandbox time.
+
+#### Signing in with Google (ADR-0014)
+
+Instead of handing someone a key, invite their email and they sign in with Google:
+
+```bash
+curl -X POST https://agents.example.com/v1/keys -H "authorization: Bearer $PLATFORM_API_TOKEN" \
+  -H 'content-type: application/json' -d '{"email": "alice@gmail.com", "spend_cap_cents": 100}'
+```
+
+Google proves who they are; the invite is what lets them in. A Google account nobody
+invited is told so and gets nothing. One-time setup, in the Google Cloud Console:
+*APIs & Services -> Credentials -> Create credentials -> OAuth client ID -> Web
+application*, with `https://agents.example.com` as an **authorized JavaScript origin**
+(no redirect URI is needed). Put the client id in the server's `.env` as
+`GOOGLE_CLIENT_ID` and redeploy. It is public, not a secret. With it unset, the login
+page is the token box and nothing else changes.
 
 To ship a change: `deploy/deploy.sh` (it deploys what is committed).
 

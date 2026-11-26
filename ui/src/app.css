@@ -655,3 +655,4 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
 .gate button { padding: 8px 10px; font: inherit; cursor: pointer; }
 .gate button:disabled { opacity: .5; cursor: default; }
 .gate .err { color: var(--danger, #b42318); }
+.gate .or { text-align: center; }

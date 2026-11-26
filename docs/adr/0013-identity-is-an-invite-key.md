@@ -60,7 +60,8 @@ view and nobody else can see any of it.
 **This is not a login system.** There is no signup, no recovery, no identity beyond
 a label the admin typed. Signing in with Google or similar would replace how a key
 is *issued*; the ownership, cap and limits above would carry over unchanged. That
-is the point of building them first.
+is the point of building them first. ADR-0014 does that, and adds a ceiling over all
+guests so that an easier way in is not an unlimited one.
 
 **A key is a bearer credential.** Only its SHA-256 is stored, so a database dump
 holds nothing usable, and it is shown once. A fast hash is deliberate: the secret

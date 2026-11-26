@@ -276,6 +276,11 @@ def call_model(i: CallModelInput) -> ModelCallResult:
     over = keys.over_cap(s["owner"])
     if over is not None:
         raise client.BudgetReached(f"this key has spent its cap of ${over}")
+    # and the ceiling over every guest together: a person's cap bounds one person, and
+    # signing in with Google makes more people one click away
+    over = keys.over_total_cap(s["owner"])
+    if over is not None:
+        raise client.BudgetReached(f"the platform's allowance for guests (${over}) is spent")
 
     # from the last compaction onward: everything before it is folded into the
     # summary anyway, so the read is bounded by the context window rather than

@@ -1,5 +1,6 @@
 """Invite keys, admin only (ADR-0013). The middleware answers 404 to anyone else,
 so there is nothing here to check."""
+from psycopg.errors import UniqueViolation
 from starlette.requests import Request
 
 from store import keys
@@ -8,8 +9,10 @@ from ._json import J
 
 
 def _bad(body: dict, *, creating: bool) -> str | None:
-    label, cap = body.get("label"), body.get("spend_cap_cents")
-    if creating and not (isinstance(label, str) and label.strip()):
+    label, cap, email = body.get("label"), body.get("spend_cap_cents"), body.get("email")
+    if "email" in body and not (isinstance(email, str) and "@" in email and len(email) <= 254):
+        return "email must be an address, such as the one they sign in to Google with"
+    if creating and not (isinstance(label, str) and label.strip()) and "email" not in body:
         return "label is required: who is this key for?"
     if label is not None and (not isinstance(label, str) or len(label) > 80):
         return "label must be a string of at most 80 characters"
@@ -23,9 +26,15 @@ async def create(request: Request):
     bad = _bad(b, creating=True)
     if bad:
         return J({"error": bad}, status_code=400)
-    row, secret = keys.create(b["label"].strip(), b.get("spend_cap_cents"))
-    # the only time the secret is ever shown
-    return J({**row, "key": secret}, status_code=201)
+    email = b["email"].strip().lower() if "email" in b else None
+    label = (b.get("label") or email or "").strip()
+    try:
+        row, secret = keys.create(label, b.get("spend_cap_cents"), email=email)
+    except UniqueViolation:
+        return J({"error": f"{email} is already invited"}, status_code=409)
+    # an invite by email has no secret: that person signs in with Google. Otherwise
+    # this is the only time the secret is ever shown
+    return J({**row, **({"key": secret} if secret else {})}, status_code=201)
 
 
 def list_(request: Request):

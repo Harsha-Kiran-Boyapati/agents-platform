@@ -1,10 +1,10 @@
 """Invite keys (ADR-0013).
 
-A key is a credential for one person. What they create is theirs, and what they
-spend counts against a cap. The secret is shown once and only its SHA-256 is
-stored -- fast on purpose: the secret is 256 bits of randomness, so there is
-nothing for a slow hash to defend against, and the lookup happens on every
-request.
+A key is one person. What they create is theirs, and what they spend counts against
+a cap. They are reached by a secret shown once, by Google sign-in once the admin has
+invited their email (ADR-0014), or both. Only SHA-256s are stored -- fast on
+purpose: a secret is 256 bits of randomness, so there is nothing for a slow hash to
+defend against, and the lookup happens on every request.
 """
 from __future__ import annotations
 
@@ -16,7 +16,10 @@ from decimal import ROUND_CEILING, Decimal
 from . import db, ids
 
 PREFIX = "plat_"
+LOGIN_PREFIX = "sess_"
+LOGIN_DAYS = 30
 ADMIN = "admin"
+_COLS = "id, label, email, spend_cap_cents, created_at, revoked_at"
 
 
 def default_cap_cents() -> int:
@@ -29,37 +32,70 @@ def _hash(secret: str) -> str:
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
-def create(label: str, cap_cents: int | None = None) -> tuple[dict, str]:
-    """Returns the row and the secret. The secret is not recoverable afterwards."""
-    secret = PREFIX + secrets.token_urlsafe(32)
+def create(label: str, cap_cents: int | None = None, *,
+           email: str | None = None) -> tuple[dict, str | None]:
+    """Returns the row and the secret. The secret is not recoverable afterwards.
+
+    A key made for an email has no secret: Google is how that person gets in, and a
+    credential nobody asked for is one more thing to leak.
+    """
+    secret = None if email else PREFIX + secrets.token_urlsafe(32)
     cap = default_cap_cents() if cap_cents is None else cap_cents
-    row = db.one("""INSERT INTO api_keys (id, label, key_hash, spend_cap_cents)
-                    VALUES (%s, %s, %s, %s)
-                    RETURNING id, label, spend_cap_cents, created_at, revoked_at""",
-                 ids.key(), label, _hash(secret), cap)
+    row = db.one(f"""INSERT INTO api_keys (id, label, email, key_hash, spend_cap_cents)
+                     VALUES (%s, %s, %s, %s, %s) RETURNING {_COLS}""",
+                 ids.key(), label, email, _hash(secret) if secret else None, cap)
     return row, secret
 
 
 def resolve(secret: str) -> dict | None:
-    """The live key behind a presented secret, or None. Revoked keys do not resolve."""
+    """The live person behind a presented secret, or None.
+
+    A key's own secret, or the login a Google sign-in handed out. Either way a
+    revoked key does not resolve, which is what ends every login at once.
+    """
+    if secret.startswith(LOGIN_PREFIX):
+        return db.one("""SELECT k.id, k.label, k.spend_cap_cents
+                         FROM logins l JOIN api_keys k ON k.id = l.key_id
+                         WHERE l.token_hash = %s AND l.expires_at > now()
+                           AND k.revoked_at IS NULL""", _hash(secret))
     if not secret.startswith(PREFIX):
         return None
     return db.one("""SELECT id, label, spend_cap_cents FROM api_keys
                      WHERE key_hash = %s AND revoked_at IS NULL""", _hash(secret))
 
 
+def by_email(email: str) -> dict | None:
+    """The live invite for a verified email, or None. The allowlist."""
+    return db.one("""SELECT id, label, email, spend_cap_cents FROM api_keys
+                     WHERE lower(email) = %s AND revoked_at IS NULL""", email.lower())
+
+
+def login(key_id: str) -> str:
+    """Sign a person in: a new credential for their browser. Returned once."""
+    db.q("DELETE FROM logins WHERE expires_at < now()")       # sweep as we go
+    secret = LOGIN_PREFIX + secrets.token_urlsafe(32)
+    db.q("""INSERT INTO logins (token_hash, key_id, expires_at)
+            VALUES (%s, %s, now() + make_interval(days => %s))""",
+         _hash(secret), key_id, LOGIN_DAYS)
+    return secret
+
+
+def logout(secret: str) -> None:
+    db.q("DELETE FROM logins WHERE token_hash = %s", _hash(secret))
+
+
 def revoke(key_id: str) -> dict | None:
-    return db.one("""UPDATE api_keys SET revoked_at = COALESCE(revoked_at, now())
+    return db.one(f"""UPDATE api_keys SET revoked_at = COALESCE(revoked_at, now())
                      WHERE id = %s
-                     RETURNING id, label, spend_cap_cents, created_at, revoked_at""", key_id)
+                     RETURNING {_COLS}""", key_id)
 
 
 def update(key_id: str, *, label: str | None = None, cap_cents: int | None = None) -> dict | None:
-    return db.one("""UPDATE api_keys
+    return db.one(f"""UPDATE api_keys
                      SET label = COALESCE(%s, label),
                          spend_cap_cents = COALESCE(%s, spend_cap_cents)
                      WHERE id = %s
-                     RETURNING id, label, spend_cap_cents, created_at, revoked_at""",
+                     RETURNING {_COLS}""",
                   label, cap_cents, key_id)
 
 
@@ -87,6 +123,33 @@ def over_cap(owner: str) -> Decimal | None:
     return cap if spent_usd(owner) >= cap else None
 
 
+def total_cap_cents() -> int | None:
+    """`PLATFORM_TOTAL_CAP_CENTS`: the most all guests together may cost, or None for
+    no ceiling. Each person's cap bounds one person; this bounds the number of
+    people, which an open sign-in makes unbounded."""
+    v = os.environ.get("PLATFORM_TOTAL_CAP_CENTS", "").strip()
+    return int(v) if v else None
+
+
+def guests_spent_usd() -> Decimal:
+    """What everyone but the admin has cost, exactly: live sessions plus what deleted
+    ones had spent."""
+    live = db.one("""SELECT COALESCE(SUM((e.payload->'model_usage'->>'cost')::numeric), 0) AS n
+                     FROM events e JOIN sessions s ON s.id = e.session_id
+                     WHERE s.owner <> %s AND e.type = 'span.model_request_end'""", ADMIN)["n"]
+    gone = db.one("SELECT COALESCE(SUM(spent_deleted_usd), 0) AS n FROM api_keys")["n"]
+    return Decimal(live) + Decimal(gone)
+
+
+def over_total_cap(owner: str) -> Decimal | None:
+    """The ceiling in dollars if the guests have spent it, else None. Never the admin."""
+    cap = total_cap_cents()
+    if cap is None or owner == ADMIN:
+        return None
+    limit = Decimal(cap) / 100
+    return limit if guests_spent_usd() >= limit else None
+
+
 def fold_deleted(owner: str, session_id: str) -> None:
     """Add a session's spend to its owner's running total. Called before the
     session is deleted, because deleting it deletes the events the sum reads."""
@@ -97,8 +160,7 @@ def fold_deleted(owner: str, session_id: str) -> None:
 
 
 def list_all() -> list[dict]:
-    rows = db.q("""SELECT id, label, spend_cap_cents, created_at, revoked_at
-                   FROM api_keys ORDER BY created_at DESC""")
+    rows = db.q(f"""SELECT {_COLS} FROM api_keys ORDER BY created_at DESC""")
     for r in rows:
         # rounded up, as everywhere else. Not -(-x // 1): Decimal floor division
         # truncates toward zero, which rounds a $0.00006 spend down to nothing

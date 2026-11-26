@@ -36,3 +36,6 @@ export const IBox = () => <Svg><g {...s}>
 export const IDocs = () => <Svg><g {...s}>
   <path d="M3 3.2c0-.7.5-1.2 1.2-1.2H12v10.5H4.2c-.7 0-1.2.5-1.2 1.2z" />
   <path d="M3 13.7c0-.7.5-1.2 1.2-1.2H12v1.5H4.2" /><path d="M6 5.2h3.6" /></g></Svg>
+export const ISignOut = () => <Svg><g {...s}>
+  <path d="M6.5 2.5H4a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 4 13.5h2.5" />
+  <path d="M10 5.2 12.8 8 10 10.8M12.6 8H6.4" /></g></Svg>

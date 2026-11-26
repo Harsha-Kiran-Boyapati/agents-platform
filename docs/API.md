@@ -322,7 +322,8 @@ Anyone but the admin gets a 404 on all of these.
 | | |
 |---|---|
 | `POST /v1/keys` | `{label, spend_cap_cents?}` -> 201 with the **secret in `key`, shown once**. The cap defaults to `PLATFORM_DEFAULT_CAP_CENTS` (100). |
-| `GET /v1/keys` | `id, label, spend_cap_cents, spent_cents, created_at, revoked_at`. Never the secret. |
+| `POST /v1/keys` | `{email, label?, spend_cap_cents?}` -> 201 and **no secret**: that person signs in with Google. The email is stored lowercase; a second live invite for it is a 409. |
+| `GET /v1/keys` | `id, label, email, spend_cap_cents, spent_cents, created_at, revoked_at`. Never a secret. |
 | `POST /v1/keys/{id}` | `{label?, spend_cap_cents?}` -- change a cap without reissuing the key. |
 | `POST /v1/keys/{id}/revoke` | The key stops working on the next request. |
 
@@ -331,6 +332,20 @@ session, by id, on any route -- is a 404. Past its cap, a key's next model reque
 is refused and the session stops with `budget_reached`; past `PLATFORM_MAX_RUNNING`
 running sessions or `PLATFORM_MAX_SESSIONS_PER_HOUR` new ones, the request is a 429.
 See ADR-0013.
+
+### Sign-in (no token needed)
+
+These three are outside `/v1`, because they are what you use before you have a
+credential. See ADR-0014.
+
+| | |
+|---|---|
+| `GET /auth/config` | `{google_client_id}` -- the public client id, or `null` if Google sign-in is not configured. |
+| `POST /auth/google` | `{credential}`, the ID token from Google's button. 200 `{label, email}` and an `HttpOnly` `SameSite=Strict` cookie; 401 if Google rejects it or the address is unverified; **403 `{error:"not_invited", email}`** for a real account nobody invited; 404 if not configured; 502 if Google cannot be reached. |
+| `POST /auth/logout` | Ends this login on the server and clears the cookie. |
+
+Past `PLATFORM_TOTAL_CAP_CENTS` across all guests, a model request is refused the same
+way a per-person cap refuses it.
 
 ## Dry runs
 

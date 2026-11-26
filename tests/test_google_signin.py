@@ -1,0 +1,371 @@
+"""Sign in with Google (docs/adr/0014).
+
+Google proves who someone is; the admin's invite decides whether they may spend.
+What is checked here is the part that is easy to get subtly wrong:
+
+  * an invited email gets in, and anyone else -- including a real, verified
+    Google account -- does not;
+  * the credential the browser ends up holding is ours, hashed at rest, and dies
+    with the invite;
+  * Google's token is only believed for THIS app (audience) and only when the
+    address is verified;
+  * a Google login is still bound by everything an invite key is: ownership,
+    the per-person cap, and a ceiling over all guests together.
+
+Google itself is faked at one seam (`signin._verify`), because the real one needs
+a network and a live token. A separate test checks that seam passes our client id.
+"""
+import os
+import sys
+
+import pytest
+from starlette.testclient import TestClient
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from api import auth, signin                              # noqa: E402
+from api.server import app                                # noqa: E402
+from harness import activities as act                     # noqa: E402
+from harness import client as client_mod                  # noqa: E402
+from harness.client import Reply                          # noqa: E402
+from store import agents, db, events as log, keys, sessions  # noqa: E402
+
+ADMIN = "admin-token-not-a-real-secret"
+CLIENT_ID = "1234-test.apps.googleusercontent.com"
+import itertools                                           # noqa: E402
+
+_requests = itertools.count()
+COST = {"currency": "USD", "input_tokens": 1, "output_tokens": 1}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def schema():
+    db.setup()
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv(auth.ENV_VAR, ADMIN)
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", CLIENT_ID)
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def made():
+    ids = {"agents": [], "keys": []}
+    yield ids
+    for a in ids["agents"]:
+        agents.purge(a)
+    for k in ids["keys"]:
+        db.q("DELETE FROM api_keys WHERE id = %s", k)
+
+
+@pytest.fixture
+def google(monkeypatch):
+    """A Google that vouches for whatever the test says it does."""
+    vouched = {}
+
+    def fake(credential, audience):
+        assert audience == CLIENT_ID, "Google was asked about the wrong app"
+        if credential not in vouched:
+            raise ValueError("Token used too late / invalid signature")
+        return vouched[credential]
+    monkeypatch.setattr(signin, "_verify", fake)
+
+    def issue(email, verified=True):
+        cred = f"credential-{len(vouched)}"
+        vouched[cred] = {"email": email, "email_verified": verified, "aud": CLIENT_ID,
+                         "iss": "https://accounts.google.com"}
+        return cred
+    return issue
+
+
+def bearer(token):
+    return {"authorization": f"Bearer {token}"}
+
+
+def invite(client, made, email, **body):
+    r = client.post("/v1/keys", json={"email": email, **body}, headers=bearer(ADMIN))
+    assert r.status_code == 201, r.text
+    made["keys"].append(r.json()["id"])
+    return r.json()
+
+
+def sign_in(client, google, email, **kw):
+    return client.post("/auth/google", json={"credential": google(email, **kw)})
+
+
+def make_agent(client, made, token):
+    r = client.post("/v1/agents", json={"name": "a"}, headers=bearer(token))
+    assert r.status_code == 201, r.text
+    made["agents"].append(r.json()["id"])
+    return r.json()["id"]
+
+
+def make_session(client, made, token):
+    r = client.post("/v1/sessions", json={"agent": make_agent(client, made, token)},
+                    headers=bearer(token))
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def spend(sid, cost):
+    log.append(sid, "span.model_request_end", model_usage={"cost": cost, **COST})
+
+
+def ask(sid, monkeypatch):
+    """The next model request of a session, as the loop would make it."""
+    log.queue(sid, "user.message", content=[{"type": "text", "text": "hi"}])
+    monkeypatch.setattr("harness.activities.client.call", lambda *a, **k: Reply(text="ok"))
+    # a fresh key each time: a repeated one is a retry, answered from the log without
+    # a model request -- and without reaching the checks under test
+    key = f"k-{next(_requests)}"
+    return act.call_model(act.CallModelInput(sid, sessions.primary_thread(sid)["id"], key))
+
+
+# ---- inviting by email
+def test_an_invite_by_email_has_no_secret_and_is_stored_lowercase(client, made):
+    k = invite(client, made, "  Alice@Example.COM ")
+    assert "key" not in k, "an email invite must not mint a secret nobody asked for"
+    assert k["email"] == "alice@example.com" and k["label"] == "alice@example.com"
+    assert k["spend_cap_cents"] == keys.default_cap_cents()
+
+
+def test_an_email_can_be_invited_once_until_it_is_revoked(client, made):
+    first = invite(client, made, "alice@example.com")
+    again = client.post("/v1/keys", json={"email": "ALICE@example.com"}, headers=bearer(ADMIN))
+    assert again.status_code == 409
+    client.post(f"/v1/keys/{first['id']}/revoke", headers=bearer(ADMIN))
+    invite(client, made, "alice@example.com")           # allowed again
+
+
+def test_a_bad_email_is_refused(client):
+    for bad in ("nope", "", 5, "a" * 300 + "@x.com"):
+        r = client.post("/v1/keys", json={"email": bad, "label": "x"}, headers=bearer(ADMIN))
+        assert r.status_code == 400, bad
+
+
+def test_only_the_admin_can_invite(client, made):
+    k = invite(client, made, "alice@example.com")
+    assert k["id"]
+    r = client.post("/v1/keys", json={"email": "bob@example.com"})
+    assert r.status_code == 401
+
+
+# ---- signing in
+def test_an_invited_person_signs_in_and_what_they_create_is_theirs(client, made, google):
+    invite(client, made, "alice@example.com", label="Alice")
+    r = sign_in(client, google, "alice@example.com")
+    assert r.status_code == 200 and r.json() == {"label": "Alice", "email": "alice@example.com"}
+    # the cookie alone is the credential: no header
+    assert client.get("/v1/agents").status_code == 200
+    mine = client.post("/v1/agents", json={"name": "alices"})
+    assert mine.status_code == 201
+    made["agents"].append(mine.json()["id"])
+    row = db.one("SELECT owner FROM agents WHERE id = %s", mine.json()["id"])
+    assert row["owner"].startswith("key_") and row["owner"] != "admin"
+
+
+def test_the_login_cookie_cannot_be_read_by_scripts_or_sent_by_other_sites(client, made, google):
+    invite(client, made, "alice@example.com")
+    c = sign_in(client, google, "alice@example.com").headers["set-cookie"].lower()
+    assert "httponly" in c and "samesite=strict" in c and "path=/" in c
+    assert f"max-age={keys.LOGIN_DAYS * 86400}" in c
+    assert "secure" not in c                              # plain http, as in local dev
+
+
+def test_behind_https_the_cookie_is_secure(client, made, google):
+    invite(client, made, "alice@example.com")
+    r = client.post("/auth/google", json={"credential": google("alice@example.com")},
+                    headers={"x-forwarded-proto": "https"})
+    assert "secure" in r.headers["set-cookie"].lower()
+
+
+def test_email_is_matched_without_regard_to_case(client, made, google):
+    invite(client, made, "Alice@Example.com")
+    assert sign_in(client, google, "ALICE@example.COM").status_code == 200
+
+
+def test_a_google_account_nobody_invited_gets_nothing(client, made, google):
+    r = sign_in(client, google, "stranger@example.com")
+    assert r.status_code == 403
+    assert r.json()["error"] == "not_invited" and r.json()["email"] == "stranger@example.com"
+    assert "set-cookie" not in r.headers
+    assert client.get("/v1/agents").status_code == 401
+
+
+def test_an_unverified_email_is_not_believed(client, made, google):
+    invite(client, made, "alice@example.com")
+    r = sign_in(client, google, "alice@example.com", verified=False)
+    assert r.status_code == 401 and "set-cookie" not in r.headers
+
+
+def test_a_credential_google_rejects_gets_nothing(client, made, google):
+    invite(client, made, "alice@example.com")
+    r = client.post("/auth/google", json={"credential": "forged"})
+    assert r.status_code == 401 and "set-cookie" not in r.headers
+
+
+def test_a_malformed_request_is_a_400_not_a_crash(client):
+    for body in ({}, {"credential": ""}, {"credential": 5}, {"credential": None}):
+        assert client.post("/auth/google", json=body).status_code == 400, body
+    assert client.post("/auth/google", content=b"not json").status_code == 400
+
+
+def test_without_a_client_id_google_sign_in_does_not_exist(client, monkeypatch):
+    monkeypatch.delenv("GOOGLE_CLIENT_ID")
+    assert client.post("/auth/google", json={"credential": "x"}).status_code == 404
+    assert client.get("/auth/config").json() == {"google_client_id": None}
+
+
+def test_the_login_page_can_learn_the_client_id_without_a_token(client):
+    r = client.get("/auth/config")
+    assert r.status_code == 200 and r.json() == {"google_client_id": CLIENT_ID}
+
+
+def test_google_is_asked_about_this_app_and_no_other(monkeypatch):
+    """The seam passes our client id as the audience. Google's library then rejects a
+    token minted for another app, which is what stops someone signing in here with a
+    token a different site got from them."""
+    import google.oauth2.id_token as idt
+    seen = {}
+    monkeypatch.setattr(idt, "verify_oauth2_token",
+                        lambda cred, request, aud: seen.update(cred=cred, aud=aud) or {"email": "a@b.c"})
+    signin._verify("the-credential", "my-client-id")
+    assert seen == {"cred": "the-credential", "aud": "my-client-id"}
+
+
+# ---- the credential we hand out
+def test_a_login_is_stored_only_as_a_hash(client, made, google):
+    k = invite(client, made, "alice@example.com")
+    sign_in(client, google, "alice@example.com")
+    secret = client.cookies.get(auth.COOKIE)
+    assert secret and secret.startswith(keys.LOGIN_PREFIX)
+    rows = db.q("SELECT * FROM logins WHERE key_id = %s", k["id"])
+    assert len(rows) == 1
+    assert secret not in " ".join(str(v) for v in rows[0].values())
+
+
+def test_revoking_a_person_ends_every_one_of_their_logins_at_once(client, made, google):
+    k = invite(client, made, "alice@example.com")
+    sign_in(client, google, "alice@example.com")
+    laptop = client.cookies.get(auth.COOKIE)
+    client.cookies.clear()
+    sign_in(client, google, "alice@example.com")
+    phone = client.cookies.get(auth.COOKIE)
+    assert laptop != phone
+    for t in (laptop, phone):
+        assert client.get("/v1/agents", headers=bearer(t)).status_code == 200
+    client.cookies.clear()
+    client.post(f"/v1/keys/{k['id']}/revoke", headers=bearer(ADMIN))
+    for t in (laptop, phone):
+        assert client.get("/v1/agents", headers=bearer(t)).status_code == 401
+    assert sign_in(client, google, "alice@example.com").status_code == 403   # and no way back in
+
+
+def test_a_login_expires(client, made, google):
+    k = invite(client, made, "alice@example.com")
+    sign_in(client, google, "alice@example.com")
+    assert client.get("/v1/agents").status_code == 200
+    db.q("UPDATE logins SET expires_at = now() - interval '1 minute' WHERE key_id = %s", k["id"])
+    assert client.get("/v1/agents").status_code == 401
+
+
+def test_signing_out_ends_that_login_and_clears_the_cookie(client, made, google):
+    invite(client, made, "alice@example.com")
+    sign_in(client, google, "alice@example.com")
+    secret = client.cookies.get(auth.COOKIE)
+    r = client.post("/auth/logout")
+    assert r.status_code == 200
+    assert client.get("/v1/agents", headers=bearer(secret)).status_code == 401, \
+        "signing out must end the login on the server, not only forget it in the browser"
+
+
+def test_expired_logins_are_swept_when_someone_next_signs_in(client, made, google):
+    k = invite(client, made, "alice@example.com")
+    sign_in(client, google, "alice@example.com")
+    db.q("UPDATE logins SET expires_at = now() - interval '1 day' WHERE key_id = %s", k["id"])
+    sign_in(client, google, "alice@example.com")
+    assert db.one("SELECT count(*) AS n FROM logins WHERE key_id = %s", k["id"])["n"] == 1
+
+
+def test_a_made_up_login_token_is_just_unauthorized(client):
+    assert client.get("/v1/agents", headers=bearer(keys.LOGIN_PREFIX + "x" * 43)).status_code == 401
+
+
+def test_two_people_signed_in_with_google_cannot_see_each_others_sessions(client, made, google):
+    invite(client, made, "alice@example.com")
+    invite(client, made, "bob@example.com")
+    sign_in(client, google, "alice@example.com")
+    alice = client.cookies.get(auth.COOKIE)
+    client.cookies.clear()
+    sign_in(client, google, "bob@example.com")
+    bob = client.cookies.get(auth.COOKIE)
+    client.cookies.clear()
+    sid = make_session(client, made, alice)
+    assert client.get(f"/v1/sessions/{sid}", headers=bearer(bob)).status_code == 404
+    assert client.get(f"/v1/sessions/{sid}", headers=bearer(alice)).status_code == 200
+
+
+# ---- a Google login is still bound by the cap, and by a ceiling over everyone
+def test_a_google_person_is_held_to_their_own_cap(client, made, google, monkeypatch):
+    invite(client, made, "alice@example.com", spend_cap_cents=1)
+    sign_in(client, google, "alice@example.com")
+    alice = client.cookies.get(auth.COOKIE)
+    client.cookies.clear()
+    sid = make_session(client, made, alice)
+    spend(sid, "0.02")
+    with pytest.raises(client_mod.BudgetReached):
+        ask(sid, monkeypatch)
+
+
+def test_guests_together_cannot_spend_past_the_platform_ceiling(client, made, monkeypatch):
+    """Each is well under their own cap, and together over the ceiling. Without a
+    ceiling, the cap is per person and people are free to make."""
+    monkeypatch.setenv("PLATFORM_TOTAL_CAP_CENTS", "3")
+    a, b = invite(client, made, "a@example.com", spend_cap_cents=100), \
+        invite(client, made, "b@example.com", spend_cap_cents=100)
+    sa = make_session(client, made, ADMIN)
+    db.q("UPDATE sessions SET owner = %s WHERE id = %s", a["id"], sa)
+    sb = make_session(client, made, ADMIN)
+    db.q("UPDATE sessions SET owner = %s WHERE id = %s", b["id"], sb)
+    spend(sa, "0.02")
+    assert ask(sb, monkeypatch).stop_reason == "end_turn"       # 2 of 3 cents: still open
+    spend(sb, "0.02")                                            # 4 of 3 cents, nobody at 100
+    with pytest.raises(client_mod.BudgetReached) as e:
+        ask(sb, monkeypatch)
+    assert "guests" in str(e.value)
+
+
+def test_the_ceiling_does_not_apply_to_the_admin(client, made, monkeypatch):
+    monkeypatch.setenv("PLATFORM_TOTAL_CAP_CENTS", "1")
+    k = invite(client, made, "a@example.com")
+    s = make_session(client, made, ADMIN)
+    db.q("UPDATE sessions SET owner = %s WHERE id = %s", k["id"], s)
+    spend(s, "5")
+    admin_sid = make_session(client, made, ADMIN)
+    assert ask(admin_sid, monkeypatch).stop_reason == "end_turn"
+
+
+def test_with_no_ceiling_configured_there_is_none(client, made, monkeypatch):
+    monkeypatch.delenv("PLATFORM_TOTAL_CAP_CENTS", raising=False)
+    k = invite(client, made, "a@example.com", spend_cap_cents=100000)
+    s = make_session(client, made, ADMIN)
+    db.q("UPDATE sessions SET owner = %s WHERE id = %s", k["id"], s)
+    spend(s, "5")
+    assert ask(s, monkeypatch).stop_reason == "end_turn"
+
+
+def test_the_ceiling_remembers_what_deleted_sessions_spent(client, made, google, monkeypatch):
+    monkeypatch.setenv("PLATFORM_TOTAL_CAP_CENTS", "3")
+    invite(client, made, "a@example.com", spend_cap_cents=100)
+    sign_in(client, google, "a@example.com")
+    t = client.cookies.get(auth.COOKIE)
+    client.cookies.clear()
+    gone = make_session(client, made, t)
+    spend(gone, "0.05")
+    assert client.delete(f"/v1/sessions/{gone}", headers=bearer(t)).status_code in (200, 204)
+    other = make_session(client, made, t)
+    with pytest.raises(client_mod.BudgetReached):
+        ask(other, monkeypatch)

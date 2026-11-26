@@ -19,6 +19,11 @@ httpx
 # (deploy/build_docs.py). Not imported by the running server.
 markdown==3.11.3
 
+# Verifies the ID token Google hands the browser (api/signin.py): signature, expiry,
+# audience, issuer. `requests` is the transport it fetches Google's keys with.
+google-auth==2.63.1
+requests==2.34.2
+
 # The E2B sandbox backend. Optional: PLATFORM_SANDBOX=local needs none of it,
 # and the import is lazy so a machine without it still runs.
 e2b-code-interpreter
