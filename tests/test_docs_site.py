@@ -112,6 +112,32 @@ def test_the_architecture_reference_renders_its_tables_and_diagrams(site):
     assert 'id="8-the-sandbox-lifecycle"' in h
 
 
+def test_titles_show_inline_code_rather_than_raw_backticks(site):
+    out, slugs = site
+    for slug in [""] + slugs:
+        h = _html(out, slug)
+        nav = h[h.index("<nav>"):h.index("</nav>")]
+        assert "`" not in nav, f"{slug or 'index'}: a backtick shows in the nav"
+        assert "`" not in re.search(r"<title>(.*?)</title>", h).group(1)
+    assert "<code>processed_at</code>" in _html(out, "architecture")
+
+
+def test_a_page_with_sections_gets_an_on_this_page_list_instead_of_a_run_on_contents(site):
+    out, _ = site
+    h = _html(out, "architecture")
+    assert "On this page" in h and 'href="#8-the-sandbox-lifecycle"' in h
+    assert "<strong>Contents</strong>" not in h, "the hand-written contents list is still there"
+    assert "Contents 1." not in re.sub(r"<[^>]+>", " ", h), "it rendered as one paragraph"
+    assert "On this page" not in _html(out, ""), "the index has no sections to list"
+
+
+def test_every_page_has_a_way_to_the_next_one(site):
+    out, slugs = site
+    assert 'class="pager"' in _html(out, slugs[0])
+    assert 'class="next"' not in _html(out, slugs[-1])
+    assert 'class="prev"' in _html(out, slugs[-1])
+
+
 def test_the_site_is_served_without_a_token_while_the_api_still_needs_one(site, monkeypatch):
     """BearerToken guards /v1 only. This is what makes the docs public, so it is
     asserted: a change that guarded everything would silently hide them."""

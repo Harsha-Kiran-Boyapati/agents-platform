@@ -6,6 +6,7 @@ A technical reference for the system as it exists, checked against the code on
 wins for wire shapes. For *why*, read `docs/adr/`. For the vocabulary, `CONTEXT.md`.
 
 **Contents**
+
 1. [What it is](#1-what-it-is)
 2. [Processes and layers](#2-processes-and-layers)
 3. [The data model](#3-the-data-model)
