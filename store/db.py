@@ -9,7 +9,7 @@ import pathlib
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-DEFAULT_URL = "postgresql:///cs329z"
+DEFAULT_URL = "postgresql:///agents_platform"
 POOL_KWARGS = {"autocommit": True, "row_factory": dict_row, "prepare_threshold": None}
 _pool: ConnectionPool | None = None
 

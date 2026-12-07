@@ -17,8 +17,7 @@ PLATFORM_DATABASE_URL=postgresql:///agents_platform .venv/bin/python serve.py
 ```
 
 Then <http://127.0.0.1:8080>. `PLATFORM_DATABASE_URL` defaults to
-`postgresql:///cs329z`, which is where this lived before it was its own
-repo — set it, or `createdb cs329z` and ignore it.
+`postgresql:///agents_platform`, so the `createdb` above is all you need.
 
 ### Deploying it
 
