@@ -170,6 +170,26 @@ def purge(agent_id: str) -> None:
     db.q("DELETE FROM agents WHERE id = %s", agent_id)
 
 
+def products() -> list[dict]:
+    """The admin's live agents that are products (`metadata.product` set), newest
+    per product. What the public home screen lists, and what any signed-in person may
+    start a session on."""
+    out: dict[str, dict] = {}
+    for r in db.q("SELECT id FROM agents WHERE owner = 'admin' AND archived_at IS NULL "
+                  "ORDER BY updated_at DESC"):
+        a = get(r["id"])
+        md = (a or {}).get("metadata") or {}
+        if md.get("product") and md["product"] not in out:
+            out[md["product"]] = {"id": a["id"], "product": md["product"],
+                                  "slug": md.get("slug"), "path": md.get("path"),
+                                  "blurb": md.get("blurb") or a.get("description")}
+    return list(out.values())
+
+
+def is_product(agent_id: str) -> bool:
+    return any(p["id"] == agent_id for p in products())
+
+
 def owner_of(agent_id: str) -> str | None:
     row = db.one("SELECT owner FROM agents WHERE id = %s", agent_id)
     return row["owner"] if row else None

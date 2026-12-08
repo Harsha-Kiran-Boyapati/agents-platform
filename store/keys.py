@@ -81,6 +81,19 @@ def by_email(email: str) -> dict | None:
                      WHERE lower(email) = %s AND revoked_at IS NULL""", email.lower())
 
 
+def open_signin() -> bool:
+    """`PLATFORM_OPEN_SIGNIN=1`: any verified Google address may sign in and gets the
+    default cap, instead of needing an invite. Off unless set, so a bare server stays
+    closed; the deployed compose file turns it on."""
+    return os.environ.get("PLATFORM_OPEN_SIGNIN", "").strip().lower() in ("1", "true", "yes")
+
+
+def ever_invited(email: str) -> bool:
+    """Has this address had a key at all, revoked or not? Open sign-in must not hand
+    a fresh key to someone the admin revoked."""
+    return db.one("SELECT 1 AS x FROM api_keys WHERE lower(email) = %s", email.lower()) is not None
+
+
 def admin_emails() -> set[str]:
     """`PLATFORM_ADMIN_EMAILS`: comma-separated addresses that sign in as the admin.
     Lowercased and trimmed, blanks dropped -- so an empty setting is an empty set, and

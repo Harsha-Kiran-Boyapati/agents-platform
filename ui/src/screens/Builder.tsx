@@ -3,6 +3,8 @@ import { type Block, ago, api } from '../api'
 import { useLoad, useSessionStream } from '../hooks'
 import { navigate } from '../nav'
 import { Prose } from '../prose'
+import { useSession } from '../session'
+import { SignInButton } from './SignInButton'
 import '../builder.css'
 
 /** The product screen for any agent that serves what it builds (a `session`
@@ -64,18 +66,20 @@ const tint = (id: string) => TINTS[[...id].reduce((a, c) => a + c.charCodeAt(0),
 // ---- dashboard ------------------------------------------------------------
 
 function Dashboard() {
-  // the product is the newest agent registered with slug "builder"
-  const { value: agents } = useLoad(() => api.agents(), [])
-  const agent = (agents ?? []).filter(a => a.metadata?.slug === 'builder' && !a.archived_at)
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0]
+  // the product is the newest agent registered with slug "builder"; the list is
+  // public, so the page works before anyone signs in
+  const { value: products } = useLoad(() => api.products(), [])
+  const agent = (products ?? []).find(p => p.slug === 'builder')
+  const { authed, signIn } = useSession()
   const { value: sessions } = useLoad(
-    () => agent ? api.sessions(agent.id) : Promise.resolve([]), [agent?.id])
+    () => agent && authed ? api.sessions(agent.id) : Promise.resolve([]), [agent?.id, authed])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const start = async () => {
     const t = text.trim(); if (!t || busy || !agent) return
+    if (!authed) { signIn(); return }      // building is a person's own: ask who they are
     setBusy(true); setError(null)
     try {
       const s = await api.createSession({ agent: agent.id, title: t.slice(0, 60) })
@@ -92,15 +96,16 @@ function Dashboard() {
     <div className="builder land">
       <header className="btop flat">
         <a href="/" className="mark" title="Home">P</a>
-        <span className="bname">{agent?.metadata?.product ?? 'Builder'}</span>
+        <span className="bname">{agent?.product ?? 'Builder'}</span>
         <span className="sp" />
-        <a href="/#/sessions" className="btn">Console</a>
         <a href="/" className="btn">Home</a>
+        {authed && <a href="/#/sessions" className="btn">Console</a>}
+        <SignInButton />
       </header>
       <div className="bland">
         <h1>What do you want to build?</h1>
-        <p className="lede">{agent?.metadata?.blurb || 'Describe an app. It is built in a sandbox while you watch.'}</p>
-        {agents && !agent ? (
+        <p className="lede">{agent?.blurb || 'Describe an app. It is built in a sandbox while you watch.'}</p>
+        {products && !agent ? (
           <p className="err">Builder is not registered on this platform yet. Run apps/builder/create_agent.py.</p>
         ) : <>
           <div className="prompt">

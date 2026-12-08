@@ -66,6 +66,7 @@ async def _spa(request):
 routes = [
     # outside /v1 on purpose: signing in is what you do before you have a credential
     Route("/auth/config", signin.config, methods=["GET"]),
+    Route("/auth/products", signin.products, methods=["GET"]),
     Route("/auth/google", signin.google, methods=["POST"]),
     Route("/auth/logout", signin.logout, methods=["POST"]),
     Route("/v1/me", signin.me, methods=["GET"]),

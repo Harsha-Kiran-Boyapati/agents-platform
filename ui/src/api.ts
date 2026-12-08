@@ -76,7 +76,13 @@ export type Person = {
   spent_cents: number; created_at: string; revoked_at: string | null;
 };
 
+/** A product card's worth of an agent. Public: the home screen shows it before sign-in. */
+export type Product = { id: string; product: string; slug: string | null;
+                        path: string | null; blurb: string | null }
+
 export const api = {
+  products: (): Promise<Product[]> =>
+    fetch('/auth/products').then(r => r.json()).then(b => b.data ?? []).catch(() => []),
   /** Whether the caller is the admin: which screens to draw, not what they may do. */
   me: () => req<{ admin: boolean }>('/me'),
   people: () => req<{ data: Person[] }>('/keys').then(x => x.data),

@@ -1,28 +1,26 @@
-import { type Agent, api } from '../api'
+import { api } from '../api'
 import { useLoad } from '../hooks'
+import { useSession } from '../session'
+import { SignInButton } from './SignInButton'
 
-/** The home screen: what this is, and a card per product built on it.
+/** The home screen: what this is, and a card per product built on it. Open to
+ *  everyone: sign-in is the button at the top right, not a wall.
  *
  *  Products are agents whose `metadata.product` is set, so registering a new
  *  one (an SRE agent, equity research) adds its card without touching this
- *  file. Several versions or copies of one product collapse to its newest. */
+ *  file. The server collapses copies of one product to its newest. */
 export function Home() {
-  const { value: agents } = useLoad(() => api.agents(), [])
-  const products = new Map<string, Agent>()
-  for (const a of agents ?? []) {
-    const p = a.metadata?.product
-    if (!p || a.archived_at) continue
-    const seen = products.get(p)
-    if (!seen || a.updated_at > seen.updated_at) products.set(p, a)
-  }
+  const { value: products } = useLoad(() => api.products(), [])
+  const { authed } = useSession()
 
   return (
     <div className="home">
       <header>
         <div className="mark">P</div>
         <span className="sp" />
-        <a href="#/sessions">Console</a>
+        {authed && <a href="#/sessions">Console</a>}
         <a href="/docs/" target="_blank" rel="noopener">Docs</a>
+        <SignInButton className="homebtn" />
       </header>
       <h1>Agents platform</h1>
       <p className="lede">
@@ -30,19 +28,20 @@ export function Home() {
         sandboxes that live for a turn or for a session, and evals. The products below run on it.
       </p>
       <div className="cards">
-        {[...products.values()].map(a => (
-          <a key={a.id} className="product"
-             href={a.metadata?.path || `#/agents/${a.id}`}>
-            <b>{a.metadata!.product}</b>
-            <span>{a.metadata!.blurb || a.description}</span>
-            <em>{a.metadata?.path ? "Open" : "View agent"} &rarr;</em>
+        {(products ?? []).map(p => (
+          <a key={p.id} className="product" href={p.path || '#/agents'}>
+            <b>{p.product}</b>
+            <span>{p.blurb}</span>
+            <em>Open &rarr;</em>
           </a>
         ))}
-        <a className="product quiet" href="#/sessions">
-          <b>Console</b>
-          <span>Every agent, session, event and cent, as the platform sees them.</span>
-          <em>Open &rarr;</em>
-        </a>
+        {authed && (
+          <a className="product quiet" href="#/sessions">
+            <b>Console</b>
+            <span>Every agent, session, event and cent, as the platform sees them.</span>
+            <em>Open &rarr;</em>
+          </a>
+        )}
       </div>
     </div>
   )

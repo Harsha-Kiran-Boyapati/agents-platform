@@ -1,6 +1,7 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react'
+import { type ReactElement, useEffect, useState } from 'react'
 import { Unauthorized, api } from './api'
-import { exchangeGoogleCredential, googleClientId, setToken, signOut, syncCookie } from './auth'
+import { Session } from './session'
+import { signOut, syncCookie } from './auth'
 import { useHash } from './hooks'
 import { usePath } from './nav'
 import { IAgents, IDocs, IPanel, IPeople, ISessions, ISignOut } from './icons'
@@ -11,6 +12,7 @@ import { Home } from './screens/Home'
 import { People } from './screens/People'
 import { Sessions } from './screens/Sessions'
 import { SessionDetail } from './screens/SessionDetail'
+import { SignInDialog, SignInPage } from './screens/SignIn'
 
 /** The console's rail: 48px of icons, expandable to labels. Its nav is grouped
  *  under a product heading, and ours has exactly one group to put things in. */
@@ -46,89 +48,6 @@ function Rail({ section, admin }: { section: string; admin: boolean }) {
   )
 }
 
-/** Google's own button, rendered by their script. We never see a password: what comes
- *  back is a signed one-time proof, which the server checks and exchanges for a
- *  login of its own. Whether that person may come in is the server's decision. */
-function GoogleSignIn({ clientId, onDone }: { clientId: string; onDone: () => void }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    const script = document.createElement('script')
-    script.src = 'https://accounts.google.com/gsi/client'
-    script.async = true
-    script.onload = () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const g = (window as any).google?.accounts?.id
-      if (!g || !box.current) return
-      g.initialize({
-        client_id: clientId,
-        callback: async (resp: { credential: string }) => {
-          const r = await exchangeGoogleCredential(resp.credential)
-          if (r.ok) onDone()
-          else setError(r.invited
-            ? 'Google did not accept that sign-in. Try again.'
-            : `${r.email} is not on the access list yet. Ask the owner to invite that address.`)
-        },
-      })
-      g.renderButton(box.current, { theme: 'outline', size: 'large', text: 'signin_with' })
-    }
-    document.head.appendChild(script)
-    return () => { script.remove() }
-  }, [clientId, onDone])
-  return (<>
-    <div ref={box} />
-    {error && <p className="err">{error}</p>}
-  </>)
-}
-
-/** The gate.
- *
- *  Shown when `/v1` answers 401, not when a credential is merely absent: the server
- *  may want none, which is the normal local case, and asking there would be a wall in
- *  front of nothing. Google sign-in appears only if the server has it configured.
- */
-function Gate({ onDone }: { onDone: () => void }) {
-  const [value, setValue] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  // undefined until the server has said, so the token box never flashes in front of Google
-  const [clientId, setClientId] = useState<string | null | undefined>(undefined)
-  useEffect(() => { googleClientId().then(setClientId) }, [])
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setToken(value)
-    try {
-      await api.agents()           // prove it before dismissing the gate
-      onDone()
-    } catch (err) {
-      setToken('')                 // do not leave a bad token behind
-      setError(err instanceof Unauthorized ? 'That token was rejected.'
-                                           : String(err).slice(0, 140))
-    }
-  }
-  return (
-    <div className="gate">
-      <form onSubmit={submit}>
-        {clientId === undefined ? null : clientId ? <>
-          <h1>Sign in</h1>
-          <p>Access is by invitation. Sign in with the Google account that was invited.</p>
-          <GoogleSignIn clientId={clientId} onDone={onDone} />
-          <p className="or">No button? An ad or tracker blocker may be hiding Google&rsquo;s sign-in.</p>
-        </> : <>
-          {/* no Google on this server (local development): the token is the way in */}
-          <h1>This platform needs a token</h1>
-          <p>The value of <code>PLATFORM_API_TOKEN</code> on the server.</p>
-          <input autoFocus type="password" value={value} placeholder="token"
-                 onChange={e => { setValue(e.target.value); setError(null) }} />
-          <button type="submit" disabled={!value.trim()}>Continue</button>
-        </>}
-        {error && <p className="err">{error}</p>}
-        {/* before signing in, this is the only way to learn what the thing is */}
-        <p><a href="/docs/">What is this? Read the documentation &rarr;</a></p>
-      </form>
-    </div>
-  )
-}
-
 export function App() {
   const hash = useHash()
   const path = usePath()
@@ -144,16 +63,19 @@ export function App() {
   useEffect(() => {
     if (authed) api.me().then(m => setAdmin(m.admin)).catch(() => setAdmin(false))
   }, [authed])
+  const [dialog, setDialog] = useState(false)
   if (authed === null) return <div className="shell" />
-  if (!authed) return <Gate onDone={() => setAuthed(true)} />
   // product screens have real paths: /builder, /builder/<project>
   const product = path.match(/^\/builder(?:\/([^/]+))?\/?$/)
-  if (product) return <Builder key={product[1] ?? ''} sessionId={product[1]} />
   const [, section, id] = hash.split('/')
-  // the home screen is a product screen too: no console rail
-  if (!section) return <Home />
+  // the home screen and the Builder landing page are open to everyone; a project,
+  // and the console, are a person's own, so they ask for a sign-in
+  const open = product ? !product[1] : !section
+  if (!authed && !open) return <SignInPage onDone={() => setAuthed(true)} />
   const nav = section === 'agents' ? 'agents' : section === 'people' && admin ? 'people' : 'sessions'
-  return (
+  const screen = product ? <Builder key={product[1] ?? ''} sessionId={product[1]} />
+    : !section ? <Home />    // a product screen too: no console rail
+    : (
     <div className="shell">
       <Rail section={nav} admin={admin} />
       <div className="content">
@@ -167,5 +89,14 @@ export function App() {
         </div>
       </div>
     </div>
+  )
+  return (
+    <Session.Provider value={{ authed, signIn: () => setDialog(true) }}>
+      {screen}
+      {dialog && !authed && (
+        <SignInDialog onDone={() => { setDialog(false); setAuthed(true) }}
+                      onClose={() => setDialog(false)} />
+      )}
+    </Session.Provider>
   )
 }

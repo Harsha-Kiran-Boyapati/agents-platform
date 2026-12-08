@@ -26,7 +26,7 @@ async def create(request: Request):
     who = auth.principal(request)
     if not who.admin:
         # someone else's agent is not found, as it is everywhere else
-        if agents.owner_of(aid) != who.id:
+        if agents.owner_of(aid) != who.id and not agents.is_product(aid):
             return J({"error": "not found"}, status_code=404)
         refusal = limits.too_many_created(who.id) or (
             limits.too_many_running(who.id) if b.get("initial_events") else None)

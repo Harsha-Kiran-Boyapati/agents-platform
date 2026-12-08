@@ -681,3 +681,19 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
 .home .product.quiet { background: none; }
 
 .home header .sp { flex: 1; }
+
+/* sign-in at the top right of the open screens, and its dialog */
+.homebtn { font: inherit; font-size: 13px; cursor: pointer; border-radius: 8px; padding: 5px 12px;
+  border: 1px solid var(--line, #2b2b2b); background: none; color: var(--text-2); }
+.homebtn:hover { color: var(--text); }
+.homebtn.solid { background: var(--text); color: var(--bg, #111); border-color: var(--text); font-weight: 500; }
+.dialog-back { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+  background: rgba(0, 0, 0, .5); padding: 16px; }
+.dialog { background: #fff; color: #1c1917; border-radius: 16px; padding: 28px 28px 22px; width: 100%;
+  max-width: 380px; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
+.dialog form { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.dialog h1 { font-size: 20px; font-weight: 600; margin: 0; }
+.dialog p { margin: 0; color: #57534e; font-size: 13.5px; line-height: 1.5; }
+.dialog .err { color: #b42318; }
+.dialog a { color: inherit; }
+.dialog input { padding: 8px 10px; font: inherit; width: 100%; }

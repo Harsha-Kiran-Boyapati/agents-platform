@@ -88,6 +88,10 @@ async def google(request: Request):
         return response
 
     person = keys.by_email(email)
+    if person is None and keys.open_signin() and not keys.ever_invited(email):
+        # open sign-in: the address is the invite, and the default cap ($1) is the credit
+        row, _ = keys.create(email, email=email)
+        person = keys.by_email(row["email"])
     if person is None:
         # a real Google account that nobody invited. The address is echoed so the page
         # can say which one signed in, and so they know what to ask to have invited
@@ -97,6 +101,14 @@ async def google(request: Request):
     response.set_cookie(COOKIE, keys.login(person["id"]), max_age=MAX_AGE, path="/",
                         httponly=True, samesite="strict", secure=_https(request))
     return response
+
+
+def products(request: Request):
+    """The products on this platform, for the home screen before anyone signs in:
+    agents the admin registered with `metadata.product`. Only what a card shows --
+    never the prompt or the model."""
+    from store import agents
+    return J({"data": agents.products()})
 
 
 def me(request: Request):

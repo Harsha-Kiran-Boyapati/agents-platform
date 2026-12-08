@@ -475,3 +475,58 @@ def test_the_admin_has_no_cap_and_no_ceiling_when_signed_in_with_google(client, 
 
 def test_a_pasted_admin_token_still_works_for_scripts(client, made):
     assert client.get("/v1/me", headers=bearer(ADMIN)).json() == {"admin": True}
+
+
+# ---- open sign-in: anyone with a Google account, $1 of usage --------------------
+
+
+def test_open_signin_lets_a_stranger_in_with_the_default_cap(client, made, google, monkeypatch):
+    monkeypatch.setenv("PLATFORM_OPEN_SIGNIN", "1")
+    r = sign_in(client, google, "newcomer@example.com")
+    assert r.status_code == 200 and r.json()["admin"] is False
+    row = keys.by_email("newcomer@example.com")
+    made["keys"].append(row["id"])
+    assert row["spend_cap_cents"] == keys.default_cap_cents()
+    assert client.get("/v1/agents").status_code == 200          # the cookie is a login
+    client.cookies.clear()
+    assert sign_in(client, google, "NewComer@example.com").status_code == 200   # same person
+    n = db.one("SELECT count(*) AS n FROM api_keys WHERE lower(email) = 'newcomer@example.com'")["n"]
+    assert n == 1
+
+
+def test_open_signin_does_not_welcome_back_someone_who_was_revoked(client, made, google, monkeypatch):
+    monkeypatch.setenv("PLATFORM_OPEN_SIGNIN", "1")
+    k = invite(client, made, "gone@example.com")
+    client.post(f"/v1/keys/{k['id']}/revoke", headers=bearer(ADMIN))
+    assert sign_in(client, google, "gone@example.com").status_code == 403
+
+
+def test_without_open_signin_a_stranger_is_still_refused(client, made, google, monkeypatch):
+    monkeypatch.delenv("PLATFORM_OPEN_SIGNIN", raising=False)
+    assert sign_in(client, google, "stranger2@example.com").status_code == 403
+
+
+def test_products_are_public_and_a_guest_can_start_a_session_on_one(client, made, google, monkeypatch):
+    monkeypatch.setenv("PLATFORM_OPEN_SIGNIN", "1")
+    r = client.post("/v1/agents", headers=bearer(ADMIN), json={
+        "name": "Shop", "model": "anthropic/claude-sonnet-5.5", "system": "secret prompt",
+        "metadata": {"product": "TestShop", "slug": "testshop", "path": "/testshop", "blurb": "b"}})
+    assert r.status_code == 201, r.text
+    aid = r.json()["id"]
+    made["agents"].append(aid)
+    # no credential at all
+    anon = TestClient(app).get("/auth/products")
+    assert anon.status_code == 200
+    mine = [p for p in anon.json()["data"] if p["id"] == aid]
+    assert mine == [{"id": aid, "product": "TestShop", "slug": "testshop",
+                     "path": "/testshop", "blurb": "b"}]
+    assert "secret prompt" not in anon.text
+    # a guest may use it, but not read or change the agent itself
+    sign_in(client, google, "guest3@example.com")
+    made["keys"].append(keys.by_email("guest3@example.com")["id"])
+    s = client.post("/v1/sessions", json={"agent": aid})
+    assert s.status_code == 201, s.text
+    assert client.get(f"/v1/agents/{aid}").status_code == 404
+    # an agent that is not a product stays private
+    other = make_agent(client, made, ADMIN)
+    assert client.post("/v1/sessions", json={"agent": other}).status_code == 404
