@@ -139,3 +139,28 @@ def test_a_bad_save_config_is_refused(client, save):
 def test_save_needs_the_session_lifecycle(client):
     r = client.post("/v1/agents", json={"name": "x", "sandbox": {"save": {"dir": "app"}}})
     assert r.status_code == 400
+
+
+def test_with_a_bucket_the_archive_lives_there_not_in_postgres(box, monkeypatch):
+    from store import blobs
+    held = {}
+    monkeypatch.setenv("BUCKET_NAME", "b")
+    monkeypatch.setattr(blobs, "put", lambda k, d: held.__setitem__(k, d))
+    monkeypatch.setattr(blobs, "get", lambda k: held[k])
+    s, inp = box
+    _turn(s, inp, "make a list", {"a.txt": "one"})
+    row = db.one("SELECT data, blob_key FROM checkpoints WHERE session_id = %s", s["id"])
+    assert row["data"] is None and row["blob_key"] in held
+    assert _names(checkpoints.get(s["id"], 1)["data"]) == ["a.txt"]
+
+
+def test_move_to_bucket_empties_the_column_and_keeps_the_archive(box, monkeypatch):
+    from store import blobs
+    s, inp = box
+    _turn(s, inp, "make a list", {"a.txt": "one"})            # stored in Postgres
+    held = {}
+    monkeypatch.setattr(blobs, "put", lambda k, d: held.__setitem__(k, d))
+    monkeypatch.setattr(blobs, "get", lambda k: held[k])
+    assert checkpoints.move_to_bucket() >= 1
+    assert db.one("SELECT data FROM checkpoints WHERE session_id = %s", s["id"])["data"] is None
+    assert _names(checkpoints.get(s["id"], 1)["data"]) == ["a.txt"]

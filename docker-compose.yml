@@ -93,6 +93,12 @@ services:
       PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:-}
       # anyone with a Google account may sign in and gets the default cap ($1)
       PLATFORM_OPEN_SIGNIN: ${PLATFORM_OPEN_SIGNIN:-1}
+      # object storage for checkpoint archives (Fly Tigris); empty keeps them in Postgres
+      BUCKET_NAME: ${BUCKET_NAME:-}
+      AWS_ENDPOINT_URL_S3: ${AWS_ENDPOINT_URL_S3:-}
+      AWS_REGION: ${AWS_REGION:-auto}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       PLATFORM_MAX_RUNNING: ${PLATFORM_MAX_RUNNING:-2}
       PLATFORM_MAX_SESSIONS_PER_HOUR: ${PLATFORM_MAX_SESSIONS_PER_HOUR:-20}
     ports:

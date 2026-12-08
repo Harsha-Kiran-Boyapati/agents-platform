@@ -27,3 +27,6 @@ requests==2.34.2
 # The E2B sandbox backend. Optional: PLATFORM_SANDBOX=local needs none of it,
 # and the import is lazy so a machine without it still runs.
 e2b-code-interpreter
+
+# Object storage for checkpoints (store/blobs.py); lazy import, only when BUCKET_NAME is set.
+boto3

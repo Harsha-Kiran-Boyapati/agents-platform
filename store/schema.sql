@@ -157,7 +157,12 @@ CREATE TABLE IF NOT EXISTS checkpoints (
     label       TEXT,                                -- what was asked in the turn that made it
     digest      TEXT        NOT NULL,                -- of the files' names and contents, not the archive
     size        INTEGER     NOT NULL,
-    data        BYTEA       NOT NULL,                -- a .tar.gz of the saved directory
+    data        BYTEA,                               -- a .tar.gz of the saved directory, unless it is in the bucket
+    blob_key    TEXT,                                -- where in the bucket (store/blobs.py)
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (session_id, seq)
 );
+
+-- checkpoints made before the bucket existed
+ALTER TABLE checkpoints ADD COLUMN IF NOT EXISTS blob_key TEXT;
+ALTER TABLE checkpoints ALTER COLUMN data DROP NOT NULL;
