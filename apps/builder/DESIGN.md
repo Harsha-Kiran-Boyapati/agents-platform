@@ -205,7 +205,10 @@ Goal: a **Publish** button, as in Lovable, that puts a project on a public addre
 - `vite dev` serves the React page from the same process, as the current starter does.
 - `vite build` made `dist/client` and `dist/app` (the Worker). `wrangler deploy --dry-run` listed the `DB` binding as a D1 Database.
 - Install took 44 s with only `registry.npmjs.org` allowed, so the box needs no other host for local development. A harmless warning appears at start: it cannot fetch Cloudflare's request metadata.
-- Not checked: a real deploy (needs the API token), Vite hot reload after a sandbox pause and resume, and how well DeepSeek writes Hono + D1 compared with Express + better-sqlite3.
+- **A real deploy worked** (with a Cloudflare API token, from the developer's machine, not the sandbox): `wrangler d1 create`, `vite build`, `wrangler deploy` took about 9 s in all and gave a public `*.workers.dev` address. The same Worker code created its table on first request in the published D1 and counted 1, 2 on two calls. The test Worker and database were deleted afterwards (the address then answers 404).
+- Not checked: Vite hot reload after a sandbox pause and resume, and how well DeepSeek writes Hono + D1 compared with Express + better-sqlite3.
+
+**Where publishing runs.** On the server, as a Builder service step, never in the sandbox: the platform holds the Cloudflare token, and the sandbox has no network route to Cloudflare. It needs the project's files (taken from the sandbox's snapshot or a `bash` read), then runs the same three commands as above. Open choice: shell out to `wrangler` (quick to build; the server image needs Node) or call Cloudflare's REST API directly (cleaner in a service, more code).
 
 **What changes**
 
