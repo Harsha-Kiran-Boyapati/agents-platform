@@ -21,7 +21,7 @@ function Rail({ section, admin, authed }: { section: string; admin: boolean; aut
   const [open, setOpen] = useState(() => localStorage.getItem('rail') === '1')
   const toggle = () => setOpen(v => { localStorage.setItem('rail', v ? '0' : '1'); return !v })
   const item = (id: string, label: string, Icon: () => ReactElement) => (
-    <a href={`#/${id}`} className={section === id ? 'on' : ''} title={open ? undefined : label}>
+    <a href={`#/platform/${id}`} className={section === id ? 'on' : ''} title={open ? undefined : label}>
       <Icon /><span>{label}</span>
     </a>
   )
@@ -69,7 +69,10 @@ export function App() {
   if (authed === null) return <div className="shell" />
   // product screens have real paths: /builder, /builder/<project>
   const product = path.match(/^\/builder(?:\/([^/]+))?\/?$/)
-  const [, section, id] = hash.split('/')
+  // the console lives under #/platform/..., so any other hash (an old #/agents the
+  // browser remembers) is just the home screen
+  const [, root, sectionRaw, id] = hash.split('/')
+  const section = root === 'platform' ? sectionRaw || 'agents' : ''
   // the home screen and the Builder landing page are open to everyone; a project,
   // and the console, are a person's own, so they ask for a sign-in
   const open = product ? !product[1] : !section || section === 'agents' || section === 'sessions'

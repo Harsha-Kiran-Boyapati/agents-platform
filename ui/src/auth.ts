@@ -84,5 +84,5 @@ export async function exchangeGoogleCredential(credential: string):
 export async function signOut() {
   try { await fetch('/auth/logout', { method: 'POST' }); } catch { /* still forget locally */ }
   setToken('');
-  location.assign('/');          // home, not a reload that keeps a #/sessions left in the address
+  location.assign('/');          // home, not a reload that keeps a #/platform/sessions left in the address
 }

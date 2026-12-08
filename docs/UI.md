@@ -157,8 +157,8 @@ Builds to `ui/dist` (93 kB gzipped) and is served by the API at `/`, so
 there is one origin and no proxy in production. `npm run dev` proxies
 `/v1` to `:8080` for hot reload.
 
-Four screens on hash routes: `#/agents`, `#/agents/{id}`, `#/sessions`,
-`#/sessions/{id}`. Implemented: speaker-grouped transcript with gap
+Four screens on hash routes: `#/platform/agents`, `#/platform/agents/{id}`, `#/platform/sessions`,
+`#/platform/sessions/{id}`. Implemented: speaker-grouped transcript with gap
 dividers, live refresh over SSE, a composer, a collapsible inspector, an
 event list with type filters and **per-event JSON detail**, and create
 dialogs for both agents and sessions. Not implemented: the version

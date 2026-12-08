@@ -14,7 +14,7 @@ export function AgentDetail({ id }: { id: string }) {
   if (!a) return <Empty>Loading…</Empty>
   return (
     <>
-      <Crumbs trail={[['Agents', '#/agents'], [a.id, null]]} />
+      <Crumbs trail={[['Agents', '#/platform/agents'], [a.id, null]]} />
 
       <div className="page" style={{ marginBottom: 6 }}>
         <div style={{ minWidth: 0 }}>
@@ -34,7 +34,7 @@ export function AgentDetail({ id }: { id: string }) {
                     }}>{a.visibility === 'private' ? 'Private · make public' : 'Public · make private'}</button>
           )}
           {authed && <button className="primary" onClick={async () => {
-            const s = await api.createSession({ agent: a.id }); go(`#/sessions/${s.id}`)
+            const s = await api.createSession({ agent: a.id }); go(`#/platform/sessions/${s.id}`)
           }}>Start session</button>}
         </div>
       </div>
@@ -69,7 +69,7 @@ export function AgentDetail({ id }: { id: string }) {
           {!sessions
             ? <Skeleton cols={[200, 80, 44, 64]} rows={3} />
             : sessions.map(s => (
-              <tr key={s.id} onClick={() => go(`#/sessions/${s.id}`)}>
+              <tr key={s.id} onClick={() => go(`#/platform/sessions/${s.id}`)}>
                 <td><CopyId id={s.id} /></td>
                 <td className={s.title ? 'name' : 'untitled'}>{s.title || '—'}</td>
                 <td><Pill status={s.archived_at ? 'archived' : s.status} /></td>

@@ -28,7 +28,7 @@ function NewSession({ onDone }: { onDone?: () => void }) {
         if (v.first?.trim()) body.initial_events =
           [{ type: 'user.message', content: [{ type: 'text', text: v.first.trim() }] }]
         const s = await api.createSession(body)
-        go(`#/sessions/${s.id}`)
+        go(`#/platform/sessions/${s.id}`)
       }}
       onDone={onDone} />
   )
@@ -113,7 +113,7 @@ export function Sessions() {
           {!sessions
             ? <Skeleton cols={[14, 200, 80, 44, 80, 60, 64, 14]} />
             : rows.map(s => (
-              <tr key={s.id} onClick={() => go(`#/sessions/${s.id}`)}>
+              <tr key={s.id} onClick={() => go(`#/platform/sessions/${s.id}`)}>
                 <td className="pick" onClick={e => e.stopPropagation()}>
                   <input type="checkbox" aria-label={`Select ${s.title || s.id}`}
                          checked={sel.has(s.id)} onChange={() => flip(s.id)} /></td>
@@ -127,7 +127,7 @@ export function Sessions() {
                 <td className="dim">{ago(s.created_at)}</td>
                 <td className="acts" onClick={e => e.stopPropagation()}>
                   {mine(s.owner) && <Actions label={`More actions for ${s.title || s.id}`} items={[
-                    { label: 'Open', run: () => go(`#/sessions/${s.id}`) },
+                    { label: 'Open', run: () => go(`#/platform/sessions/${s.id}`) },
                     { label: 'Copy ID', run: () => navigator.clipboard?.writeText(s.id) },
                     { label: 'Interrupt', disabled: s.status !== 'running',
                       run: async () => { await api.interrupt(s.id); reload() } },

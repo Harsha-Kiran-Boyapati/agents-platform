@@ -99,7 +99,7 @@ function Dashboard() {
         <span className="bname">{agent?.product ?? 'Builder'}</span>
         <span className="sp" />
         <a href="/" className="btn">Home</a>
-        <a href={authed ? '/#/sessions' : '/#/agents'} className="btn">Platform</a>
+        <a href={authed ? '/#/platform/sessions' : '/#/platform/agents'} className="btn">Platform</a>
         <SignInButton />
       </header>
       <div className="bland">
@@ -309,7 +309,7 @@ function Project({ id }: { id: string }) {
           {src && <a className="btn icon" href={src} target="_blank" rel="noreferrer"
                      title="Open in new tab" aria-label="Open in new tab"><IOut /></a>}
           <span className="sp" />
-          <a href={`/#/sessions/${id}`} className="btn">View in console</a>
+          <a href={`/#/platform/sessions/${id}`} className="btn">View in console</a>
           <button className="btn solid" onClick={share} disabled={!base}
                   title="Copy a link anyone can open to see the app">{copied ? 'Link copied' : 'Share'}</button>
         </div>

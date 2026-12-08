@@ -86,7 +86,7 @@ One site, one UI build (`ui/`), three screens. Built 2026-12-08.
 | Screen | URL | Who it is for | What it shows |
 |---|---|---|---|
 | Home | `agents.harshakiran.com/` | a visitor | "Agents platform" line, a card per product (from agent metadata), links to Console and Docs |
-| Console | `/#/agents`, `/#/sessions/<id>` | an engineer | the platform as it is: agents, versions, sessions, transcript, event inspector, tokens and cost |
+| Console | `/#/platform/agents`, `/#/platform/sessions/<id>` | an engineer | the platform as it is: agents, versions, sessions, transcript, event inspector, tokens and cost |
 | Builder | `/builder`, `/builder/<project>` | a user | the Lovable-style dashboard and editor below |
 
 Keeping the platform generic: the Builder screens are not Builder code. They

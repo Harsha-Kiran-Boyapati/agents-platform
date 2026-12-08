@@ -23,7 +23,7 @@ export function NewAgent({ label = 'Create agent', onDone }:
         if (!v.name?.trim()) throw new Error('name is required')
         const a = await api.createAgent({
           name: v.name.trim(), system: v.system || null, model: v.model || undefined })
-        go(`#/agents/${a.id}`)
+        go(`#/platform/agents/${a.id}`)
       }}
       onDone={onDone} />
   )
@@ -85,7 +85,7 @@ export function Agents() {
           {!agents
             ? <Skeleton cols={[14, 200, 90, 150, 30, 70, 70, 14]} />
             : rows.map((a: Agent) => (
-              <tr key={a.id} onClick={() => go(`#/agents/${a.id}`)}>
+              <tr key={a.id} onClick={() => go(`#/platform/agents/${a.id}`)}>
                 <td className="pick" onClick={e => e.stopPropagation()}>
                   <input type="checkbox" aria-label={`Select ${a.name}`}
                          checked={sel.has(a.id)} onChange={() => flip(a.id)} /></td>
@@ -98,11 +98,11 @@ export function Agents() {
                 <td className="dim">{ago(a.updated_at)}</td>
                 <td className="acts" onClick={e => e.stopPropagation()}>
                   {authed && <Actions label={`More actions for ${a.name}`} items={[
-                    { label: 'Open', run: () => go(`#/agents/${a.id}`) },
+                    { label: 'Open', run: () => go(`#/platform/agents/${a.id}`) },
                     { label: 'Copy ID', run: () => navigator.clipboard?.writeText(a.id) },
                     { label: 'Start session', run: async () => {
                         const s = await api.createSession({ agent: a.id })
-                        go(`#/sessions/${s.id}`) } },
+                        go(`#/platform/sessions/${s.id}`) } },
                   ]} />}</td>
               </tr>
             ))}

@@ -13,7 +13,7 @@ export function Home() {
   const { value: products } = useLoad(() => api.products(), [])
   const { authed } = useSession()
   // signed out, the platform opens on its public screen: the agents
-  const platform = authed ? '#/sessions' : '#/agents'
+  const platform = authed ? '#/platform/sessions' : '#/platform/agents'
 
   return (
     <div className="home">
@@ -31,7 +31,7 @@ export function Home() {
       </p>
       <div className="cards">
         {(products ?? []).map(p => (
-          <a key={p.id} className="product" href={p.path || '#/agents'}>
+          <a key={p.id} className="product" href={p.path || '#/platform/agents'}>
             <b>{p.product}</b>
             <span>{p.blurb}</span>
             <em>Open &rarr;</em>

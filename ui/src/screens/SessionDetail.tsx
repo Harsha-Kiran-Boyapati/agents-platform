@@ -72,7 +72,7 @@ export function SessionDetail({ id }: { id: string }) {
 
   return (
     <>
-      <Crumbs trail={[['Sessions', '#/sessions'], [s.id, null]]} />
+      <Crumbs trail={[['Sessions', '#/platform/sessions'], [s.id, null]]} />
 
       {/* One line, as the console has it. The old three-row header -- title,
           then id and chips, then a row of tile boxes -- spent ~80px of the
@@ -80,7 +80,7 @@ export function SessionDetail({ id }: { id: string }) {
       <div className="shead">
         <h1 className={s.title ? '' : 'mono'}>{s.title || s.id}</h1>
         <Pill status={s.archived_at ? 'archived' : s.status} />
-        <Chip onClick={() => go(`#/agents/${s.agent_snapshot.id}`)}
+        <Chip onClick={() => go(`#/platform/agents/${s.agent_snapshot.id}`)}
               title={`${s.agent_snapshot.model.id} · v${s.agent_snapshot.version}`}>
           {s.agent_snapshot.name}</Chip>
 
@@ -107,7 +107,7 @@ export function SessionDetail({ id }: { id: string }) {
           { label: 'Archive', disabled: !!s.archived_at || s.status === 'running',
             run: async () => { await api.archive(id); refresh() } },
           { label: 'Delete', danger: true, disabled: s.status === 'running',
-            run: async () => { await api.remove(id); go('#/sessions') } },
+            run: async () => { await api.remove(id); go('#/platform/sessions') } },
         ]} /> : <Actions trigger={<button className="ghost">Actions</button>} items={[
           { label: 'Copy ID', run: () => navigator.clipboard?.writeText(s.id) },
           { label: 'Copy transcript', run: () =>
