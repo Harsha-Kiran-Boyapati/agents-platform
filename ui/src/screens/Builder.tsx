@@ -230,6 +230,13 @@ function Project({ id }: { id: string }) {
   const [text, setText] = useState('')
   const [device, setDevice] = useState<Device>('desktop')
   const [chat, setChat] = useState(() => localStorage.getItem('builder-chat') !== '0')
+  // the preview can be closed too, leaving the chat the whole width; one of the two stays open
+  const [pv, setPv] = useState(() => localStorage.getItem('builder-preview') !== '0')
+  const togglePreview = () => {
+    const next = !pv
+    localStorage.setItem('builder-preview', next ? '1' : '0'); setPv(next)
+    if (!next) { localStorage.setItem('builder-chat', '1'); setChat(true) }
+  }
   const [path, setPath] = useState('/')
   const [reload, setReload] = useState(0)
   const [copied, setCopied] = useState(false)
@@ -280,7 +287,7 @@ function Project({ id }: { id: string }) {
   )
 
   return (
-    <div className={`builder${chat ? '' : ' nochat'}`}>
+    <div className={`builder${chat ? '' : ' nochat'}${pv ? '' : ' nopreview'}`}>
       <header className="btop">
         <div className="tl">
           <a href="/" className="mark" title="Home">P</a>
@@ -291,7 +298,15 @@ function Project({ id }: { id: string }) {
                   aria-label={chat ? 'Hide chat panel' : 'Show chat panel'}><IPanel /></button>
         </div>
         <div className="tr">
-          <span className="btn tab"><IEye />Preview</span>
+          {pv
+            ? <span className="btn tab">
+                <IEye />Preview
+                <button className="x" onClick={togglePreview} title="Close preview"
+                        aria-label="Close preview"><ICross /></button>
+              </span>
+            : <button className="btn" onClick={togglePreview} title="Show preview"
+                      aria-label="Show preview"><IEye />Preview</button>}
+          {pv && <>
           <span className="sep" />
           {dev('desktop', 'Desktop view', IDesk)}
           {dev('tablet', 'Tablet view', ITablet)}
@@ -308,6 +323,7 @@ function Project({ id }: { id: string }) {
                   onClick={() => setReload(n => n + 1)}><IRefresh /></button>
           {src && <a className="btn icon" href={src} target="_blank" rel="noreferrer"
                      title="Open in new tab" aria-label="Open in new tab"><IOut /></a>}
+          </>}
           <span className="sp" />
           <a href={`/#/platform/sessions/${id}`} className="btn">View in console</a>
           <button className="btn solid" onClick={share} disabled={!base}
@@ -331,7 +347,7 @@ function Project({ id }: { id: string }) {
             </div>
           )}
         </div>
-        <div className="bpreview">
+        {pv && <div className="bpreview">
           <div className={`frame ${device}`}>
             {src
               ? <iframe key={`${src}#${reload}`} src={src} title="Preview" />
@@ -339,7 +355,7 @@ function Project({ id }: { id: string }) {
                   : p?.reason?.startsWith('the sandbox') ? 'Preview stopped. Send a message and it restarts from your last saved version.'
                   : 'Your app appears here once it is built.'}</div>}
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   )
