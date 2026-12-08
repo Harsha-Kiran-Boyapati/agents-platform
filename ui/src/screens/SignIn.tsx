@@ -65,7 +65,7 @@ export function SignInForm({ onDone }: { onDone: () => void }) {
       <form onSubmit={submit}>
         {clientId === undefined ? null : clientId ? <>
           <h1>Sign in</h1>
-          <p>Sign in with Google to build and keep your projects. Every account gets $1 of usage.</p>
+          <p>Sign in with Google to build and keep your projects. Every account gets $1 of usage. Everything created here is public, so do not paste secrets.</p>
           <GoogleSignIn clientId={clientId} onDone={onDone} />
           <p className="or">No button? An ad or tracker blocker may be hiding Google&rsquo;s sign-in.</p>
         </> : <>

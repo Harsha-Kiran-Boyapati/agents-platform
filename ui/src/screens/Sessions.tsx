@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { ago, api, num } from '../api'
 import { go, useLoad } from '../hooks'
 import { IPlus } from '../icons'
+import { useSession } from '../session'
 import { Actions, BulkBar, Chip, CopyId, Empty, Filter, FormDialog, Pager, Pill, Search,
          Skeleton } from '../ui'
 
@@ -34,6 +35,7 @@ function NewSession({ onDone }: { onDone?: () => void }) {
 }
 
 export function Sessions() {
+  const { authed, mine } = useSession()
   const { value: sessions, reload } = useLoad(() => api.sessions(), [])
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('all')
@@ -74,7 +76,7 @@ export function Sessions() {
       <div className="page">
         <div><h1>Sessions</h1>
           <p className="sub">One workspace and its log. Steer a run, or read one back.</p></div>
-        <NewSession onDone={reload} />
+        {authed && <NewSession onDone={reload} />}
       </div>
 
       <div className="filters">
@@ -124,7 +126,7 @@ export function Sessions() {
                     ? `${num(s.usage.input_tokens)} / ${num(s.usage.output_tokens)}` : '—'}</td>
                 <td className="dim">{ago(s.created_at)}</td>
                 <td className="acts" onClick={e => e.stopPropagation()}>
-                  <Actions label={`More actions for ${s.title || s.id}`} items={[
+                  {mine(s.owner) && <Actions label={`More actions for ${s.title || s.id}`} items={[
                     { label: 'Open', run: () => go(`#/sessions/${s.id}`) },
                     { label: 'Copy ID', run: () => navigator.clipboard?.writeText(s.id) },
                     { label: 'Interrupt', disabled: s.status !== 'running',
@@ -133,7 +135,7 @@ export function Sessions() {
                       run: async () => { await api.archive(s.id); reload() } },
                     { label: 'Delete', danger: true, disabled: s.status === 'running',
                       run: async () => { await api.remove(s.id); reload() } },
-                  ]} /></td>
+                  ]} />}</td>
               </tr>
             ))}
         </tbody>
@@ -144,7 +146,7 @@ export function Sessions() {
       {sessions && !all.length && (
         (q || status !== 'all' || agent !== 'all')
           ? <Empty>No session matches these filters.</Empty>
-          : <Empty action={<NewSession onDone={reload} />}>
+          : <Empty action={authed ? <NewSession onDone={reload} /> : undefined}>
               No sessions yet. Start one from an agent.</Empty>)}
     </>
   )

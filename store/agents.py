@@ -18,10 +18,11 @@ def _norm_model(model) -> dict:
 def create(*, name: str, model=None, system: str | None = None,
            description: str | None = None, tools: list | None = None,
            metadata: dict | None = None, permissions: dict | None = None,
-           sandbox: dict | None = None, owner: str = "admin") -> dict:
+           sandbox: dict | None = None, owner: str = "admin",
+           visibility: str = "public") -> dict:
     aid = ids.agent()
-    db.one("""INSERT INTO agents (id, name, current_version, owner)
-              VALUES (%s, %s, 1, %s) RETURNING id""", aid, name, owner)
+    db.one("""INSERT INTO agents (id, name, current_version, owner, visibility)
+              VALUES (%s, %s, 1, %s, %s) RETURNING id""", aid, name, owner, visibility)
     db.one("""INSERT INTO agent_versions (agent_id, version, model, system, description,
                                           tools, metadata, permissions, sandbox)
               VALUES (%s, 1, %s, %s, %s, %s, %s, %s, %s) RETURNING agent_id""",
@@ -136,11 +137,13 @@ def archive(agent_id: str) -> dict | None:
 
 
 def list_all(*, limit: int = 50, after: str | None = None, order: str = "desc",
-             include_archived: bool = False, owner: str | None = None) -> dict:
-    """`owner` None is everyone's -- the admin's view."""
+             include_archived: bool = False, visible_to: str | None = None) -> dict:
+    """`visible_to` None is everything -- the admin's view. Otherwise public agents
+    and that person's own."""
     keyset, args = cursor.where(order, after)
     arch = "" if include_archived else "AND archived_at IS NULL"
-    mine, margs = ("AND owner = %s", [owner]) if owner else ("", [])
+    mine, margs = (("AND (visibility = 'public' OR owner = %s)", [visible_to])
+                   if visible_to else ("", []))
     rows = db.q(f"""SELECT id, created_at FROM agents WHERE TRUE {arch} {mine} {keyset}
                     {cursor.order_by(order)} LIMIT %s""", *margs, *args, limit + 1)
     out = cursor.page(rows, order=order, limit=limit)
@@ -170,12 +173,17 @@ def purge(agent_id: str) -> None:
     db.q("DELETE FROM agents WHERE id = %s", agent_id)
 
 
+def set_visibility(agent_id: str, visibility: str) -> None:
+    db.q("UPDATE agents SET visibility = %s, updated_at = now() WHERE id = %s", visibility, agent_id)
+
+
 def products() -> list[dict]:
     """The admin's live agents that are products (`metadata.product` set), newest
     per product. What the public home screen lists, and what any signed-in person may
     start a session on."""
     out: dict[str, dict] = {}
     for r in db.q("SELECT id FROM agents WHERE owner = 'admin' AND archived_at IS NULL "
+                  "AND visibility = 'public' "
                   "ORDER BY updated_at DESC"):
         a = get(r["id"])
         md = (a or {}).get("metadata") or {}

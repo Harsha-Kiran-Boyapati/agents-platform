@@ -114,7 +114,8 @@ def products(request: Request):
 def me(request: Request):
     """Whether the caller is the admin, so the page knows which screens to show. The
     server decides what they may do either way; this is only for what to draw."""
-    return J({"admin": auth.principal(request).admin})
+    who = auth.principal(request)
+    return J({"admin": who.admin, "id": who.id})
 
 
 def logout(request: Request):

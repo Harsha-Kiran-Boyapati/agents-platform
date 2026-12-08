@@ -110,21 +110,25 @@ def test_the_ui_cookie_carries_a_key_too(client, made):
     mine = make_agent(client, made, k["key"], "cookie-agent")
     client.cookies.set(auth.COOKIE, k["key"])
     ids = [a["id"] for a in client.get("/v1/agents").json()["data"]]
-    assert ids == [mine]
+    assert mine in ids
 
 
 # ---- ownership
-def test_a_person_lists_only_what_is_theirs(client, made):
+def test_a_person_lists_what_is_public_and_their_own_but_not_a_private_agent_of_someone_else(client, made):
     alice, bob = new_key(client, made, "test-alice"), new_key(client, made, "test-bob")
     a_agent = make_agent(client, made, alice["key"], "alices")
-    make_agent(client, made, bob["key"], "bobs")
-    make_session(client, alice["key"], a_agent)
+    b_agent = make_agent(client, made, bob["key"], "bobs")
+    sid = make_session(client, alice["key"], a_agent).json()["id"]
 
-    seen = [a["id"] for a in client.get("/v1/agents", headers=bearer(alice["key"])).json()["data"]]
-    assert seen == [a_agent]
-    sess = client.get("/v1/sessions", headers=bearer(alice["key"])).json()["data"]
-    assert len(sess) == 1
-    assert client.get("/v1/sessions", headers=bearer(bob["key"])).json()["data"] == []
+    def ids(token, path):
+        return [x["id"] for x in client.get(path + "?limit=200", headers=bearer(token)).json()["data"]]
+    # public by default: each sees the other's
+    assert a_agent in ids(bob["key"], "/v1/agents") and b_agent in ids(alice["key"], "/v1/agents")
+    assert sid in ids(bob["key"], "/v1/sessions")
+    # alice hides hers: bob no longer sees the agent or its session, she and the admin still do
+    client.post(f"/v1/agents/{a_agent}", json={"visibility": "private"}, headers=bearer(alice["key"]))
+    assert a_agent not in ids(bob["key"], "/v1/agents") and sid not in ids(bob["key"], "/v1/sessions")
+    assert a_agent in ids(alice["key"], "/v1/agents") and sid in ids(ADMIN, "/v1/sessions")
 
 
 def test_the_admin_sees_everyone(client, made):
@@ -151,28 +155,52 @@ def _id_routes():
     return found
 
 
-def test_every_route_with_an_id_refuses_another_persons_resource(client, made):
-    """Walked from the route table. A 404, not a 403, so what exists is not
-    revealed -- and afterwards the resource is untouched, because a refusal that
-    still deleted the session would be no refusal."""
+def _walk(client, routes, sid, aid, token, *, skip_stream):
+    out = []
+    for method, path in routes:
+        if skip_stream and path.endswith("/stream"):
+            continue          # an open stream never ends; it is a GET like the others
+        url = path.replace("{id}", sid if "/sessions/" in path else aid)
+        r = client.request(method, url, json={"title": "pwned", "name": "pwned", "events": []},
+                           headers=bearer(token))
+        out.append((method, path, r.status_code))
+    return out
+
+
+def test_every_route_with_an_id_lets_a_stranger_read_but_not_change_a_public_resource(client, made):
+    """Walked from the route table, so a route added later is covered. Reads are
+    open, everything else is a 403 -- and afterwards the resource is untouched,
+    because a refusal that still deleted the session would be no refusal."""
     alice, bob = new_key(client, made, "test-alice"), new_key(client, made, "test-bob")
     a_agent = make_agent(client, made, alice["key"])
     sid = make_session(client, alice["key"], a_agent).json()["id"]
-
     routes = _id_routes()
     assert len(routes) >= 13, f"found only {len(routes)} id routes; the walk is not walking"
 
-    for method, path in routes:
-        url = path.replace("{id}", sid if "/sessions/" in path else a_agent)
-        r = client.request(method, url, json={"title": "pwned", "name": "pwned", "events": []},
-                           headers=bearer(bob["key"]))
-        assert r.status_code == 404, f"{method} {path} gave {r.status_code} to a stranger"
+    for method, path, code in _walk(client, routes, sid, a_agent, bob["key"], skip_stream=True):
+        if method == "GET":
+            assert code not in (401, 403), f"{method} {path} refused a stranger a read ({code})"
+        else:
+            assert code == 403, f"{method} {path} gave {code} to a stranger"
+    for method, path, code in _walk(client, routes, sid, a_agent, "", skip_stream=True):
+        assert (code == 401) if method != "GET" else code not in (401, 403), \
+            f"{method} {path} gave {code} with no credential"
 
-    # and nothing happened
     s = client.get(f"/v1/sessions/{sid}", headers=bearer(alice["key"])).json()
     assert s["archived_at"] is None and s["title"] != "pwned"
     a = client.get(f"/v1/agents/{a_agent}", headers=bearer(alice["key"])).json()
     assert a["name"] != "pwned" and a["archived_at"] is None
+
+
+def test_every_route_with_an_id_hides_a_private_resource_from_a_stranger(client, made):
+    alice, bob = new_key(client, made, "test-alice"), new_key(client, made, "test-bob")
+    a_agent = make_agent(client, made, alice["key"])
+    sid = make_session(client, alice["key"], a_agent).json()["id"]
+    client.post(f"/v1/agents/{a_agent}", json={"visibility": "private"}, headers=bearer(alice["key"]))
+    for token in (bob["key"], ""):
+        for method, path, code in _walk(client, _id_routes(), sid, a_agent, token, skip_stream=False):
+            assert code == (404 if token else 401) or code == 404, \
+                f"{method} {path} gave {code} for a private resource"
 
 
 def test_every_other_route_is_one_this_suite_knows_about(client):

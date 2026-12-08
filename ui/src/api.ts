@@ -5,6 +5,7 @@ export type Ev = {
   [k: string]: unknown;
 };
 export type Agent = {
+  owner?: string; visibility?: 'public' | 'private';
   id: string; name: string; version: number; model: { id: string };
   system: string | null; tools: unknown[]; created_at: string; updated_at: string;
   sandbox?: { lifecycle?: 'turn' | 'session'; port?: number; start?: string };
@@ -14,6 +15,7 @@ export type Agent = {
   metadata?: Record<string, string>;
 };
 export type Session = {
+  owner?: string;
   id: string; title: string | null; status: 'idle' | 'running' | 'terminated';
   agent_name?: string; agent_snapshot: Agent;
   usage: { input_tokens?: number; output_tokens?: number };
@@ -84,7 +86,7 @@ export const api = {
   products: (): Promise<Product[]> =>
     fetch('/auth/products').then(r => r.json()).then(b => b.data ?? []).catch(() => []),
   /** Whether the caller is the admin: which screens to draw, not what they may do. */
-  me: () => req<{ admin: boolean }>('/me'),
+  me: () => req<{ admin: boolean; id: string }>('/me'),
   people: () => req<{ data: Person[] }>('/keys').then(x => x.data),
   invite: (b: { email: string; spend_cap_cents?: number }) => req<Person>('/keys', b),
   setCap: (id: string, spend_cap_cents: number) => req<Person>(`/keys/${id}`, { spend_cap_cents }),
@@ -97,6 +99,7 @@ export const api = {
     all<Session>(`/sessions${agentId ? `?agent_id=${agentId}` : ''}`),
   session: (id: string) => req<Session>(`/sessions/${id}`),
   createSession: (b: Record<string, unknown>) => req<Session>('/sessions', b),
+  updateAgent: (id: string, b: Record<string, unknown>) => req<Agent>(`/agents/${id}`, b),
   updateSession: (id: string, b: Record<string, unknown>) => req<Session>(`/sessions/${id}`, b),
   events: (id: string, preview = false) =>
     all<Ev>(`/sessions/${id}/events${preview ? '?preview=1' : ''}`),

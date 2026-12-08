@@ -65,6 +65,12 @@ def _bad_sandbox(cfg) -> str | None:
     return None
 
 
+def _bad_visibility(v) -> str | None:
+    if v is not None and v not in ("public", "private"):
+        return 'visibility must be "public" or "private"'
+    return None
+
+
 def _bad_metadata(md) -> bool:
     return any(not isinstance(v, str) for v in (md or {}).values())
 
@@ -76,10 +82,11 @@ async def create(request: Request):
     md = b.get("metadata") or {}
     if _bad_metadata(md):
         return J({"error": "metadata values must be strings"}, status_code=400)
-    bad = _bad_permissions(b.get("permissions")) or _bad_sandbox(b.get("sandbox"))
+    bad = _bad_permissions(b.get("permissions")) or _bad_sandbox(b.get("sandbox")) \
+        or _bad_visibility(b.get("visibility"))
     if bad:
         return J({"error": bad}, status_code=400)
-    a = agents.create(name=b["name"], model=b.get("model"), system=b.get("system"),
+    a = agents.create(visibility=b.get("visibility") or "public", name=b["name"], model=b.get("model"), system=b.get("system"),
                       description=b.get("description"), tools=b.get("tools"), metadata=md,
                       permissions=b.get("permissions"), sandbox=b.get("sandbox"),
                       owner=auth.principal(request).id)
@@ -88,14 +95,11 @@ async def create(request: Request):
 
 def list_(request: Request):
     who = auth.principal(request)
-    if who.id == auth.ANON_ID:     # no credential: just the products, as the home screen shows
-        data = [agents.get(p["id"]) for p in agents.products()]
-        return J({"data": data, "next_page": None, "prev_page": None, "has_more": False})
     try:
         p = _page.params(request)
         out = _page.run(agents.list_all, **p,
                         include_archived=request.query_params.get("include_archived") == "true",
-                        owner=None if who.admin else who.id)
+                        visible_to=None if who.admin else who.id)
     except _page.Invalid as e:
         return J({"error": str(e)}, status_code=400)
     return J(out)
@@ -125,9 +129,12 @@ async def update(request: Request):
         return J({"error": "metadata values must be strings"}, status_code=400)
     if "version" in b and not isinstance(b["version"], int):
         return J({"error": "version must be an integer"}, status_code=400)
-    bad = _bad_permissions(b.get("permissions")) or _bad_sandbox(b.get("sandbox"))
+    bad = _bad_permissions(b.get("permissions")) or _bad_sandbox(b.get("sandbox")) \
+        or _bad_visibility(b.get("visibility"))
     if bad:
         return J({"error": bad}, status_code=400)
+    if "visibility" in b and agents.get(request.path_params["id"]):
+        agents.set_visibility(request.path_params["id"], b["visibility"])
     fields = {k: b[k] for k in ("model", "system", "description", "tools", "metadata",
                                 "permissions", "sandbox") if k in b}
     try:

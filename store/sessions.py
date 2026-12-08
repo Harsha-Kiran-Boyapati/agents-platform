@@ -86,14 +86,16 @@ def end_session(session_id: str, thread_id: str) -> bool:
 
 def list_all(agent_id: str | None = None, status: str | None = None,
              *, limit: int = 50, after: str | None = None, order: str = "desc",
-             include_archived: bool = True, owner: str | None = None) -> dict:
+             include_archived: bool = True, visible_to: str | None = None) -> dict:
     """Embeds the agent's name: the list screen shows it, and an N+1 for one
     column is not worth it."""
     sql = ["""SELECT s.*, s.agent_snapshot->>'name' AS agent_name
               FROM sessions s WHERE TRUE"""]
     args = []
-    if owner:
-        sql.append("AND s.owner = %s"); args.append(owner)
+    if visible_to:      # the person's own, and any session of a public agent
+        sql.append("""AND (s.owner = %s OR EXISTS (SELECT 1 FROM agents a
+                      WHERE a.id = s.agent_id AND a.visibility = 'public'))""")
+        args.append(visible_to)
     if agent_id:
         sql.append("AND s.agent_id = %s"); args.append(agent_id)
     if status:

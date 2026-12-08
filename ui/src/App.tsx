@@ -56,13 +56,14 @@ export function App() {
   // a server that wants no token at all
   const [authed, setAuthed] = useState<boolean | null>(null)
   const [admin, setAdmin] = useState(false)
+  const [meId, setMeId] = useState<string | null>(null)
   useEffect(() => {
     syncCookie()                   // a cookie can expire while localStorage does not
     api.me().then(() => setAuthed(true))
       .catch(err => setAuthed(!(err instanceof Unauthorized)))
   }, [])
   useEffect(() => {
-    if (authed) api.me().then(m => setAdmin(m.admin)).catch(() => setAdmin(false))
+    if (authed) api.me().then(m => { setAdmin(m.admin); setMeId(m.id) }).catch(() => setAdmin(false))
   }, [authed])
   const [dialog, setDialog] = useState(false)
   if (authed === null) return <div className="shell" />
@@ -71,7 +72,7 @@ export function App() {
   const [, section, id] = hash.split('/')
   // the home screen and the Builder landing page are open to everyone; a project,
   // and the console, are a person's own, so they ask for a sign-in
-  const open = product ? !product[1] : !section || section === 'agents'
+  const open = product ? !product[1] : !section || section === 'agents' || section === 'sessions'
   if (!authed && !open) return <SignInPage onDone={() => setAuthed(true)} />
   const nav = section === 'agents' ? 'agents' : section === 'people' && admin ? 'people' : 'sessions'
   const screen = product ? <Builder key={product[1] ?? ''} sessionId={product[1]} />
@@ -92,7 +93,7 @@ export function App() {
     </div>
   )
   return (
-    <Session.Provider value={{ authed, signIn: () => setDialog(true) }}>
+    <Session.Provider value={{ authed, admin, id: meId, signIn: () => setDialog(true) }}>
       {screen}
       {dialog && !authed && (
         <SignInDialog onDone={() => { setDialog(false); setAuthed(true) }}

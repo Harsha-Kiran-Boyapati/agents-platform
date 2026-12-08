@@ -132,3 +132,5 @@ input.pname { background: var(--card); border-color: #cfc9bf; outline: 0; width:
   .btop .tr { display: none; }
   .bland h1 { font-size: 32px; }
 }
+
+.bland .note { color: var(--ink-3); font-size: 12.5px; margin: 10px 0 0; }

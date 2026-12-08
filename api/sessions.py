@@ -48,7 +48,7 @@ def list_(request: Request):
     try:
         who = auth.principal(request)
         out = _page.run(sessions.list_all, agent_id=qp.get("agent_id"),
-                        status=qp.get("status"), owner=None if who.admin else who.id,
+                        status=qp.get("status"), visible_to=None if who.admin else who.id,
                         include_archived=qp.get("include_archived") != "false",
                         **_page.params(request))
     except _page.Invalid as e:

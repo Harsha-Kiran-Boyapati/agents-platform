@@ -134,6 +134,9 @@ ALTER TABLE logins ADD COLUMN IF NOT EXISTS admin_email TEXT;
 -- everything that predates keys -- which is what the DEFAULT gives existing rows.
 ALTER TABLE agents   ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT 'admin';
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT 'admin';
+-- Everything is readable by anyone; an owner may hide an agent (and so its sessions)
+-- from everyone but themselves and the admin.
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'public';
 CREATE INDEX IF NOT EXISTS agents_owner_idx   ON agents (owner);
 CREATE INDEX IF NOT EXISTS sessions_owner_idx ON sessions (owner, created_at);
 

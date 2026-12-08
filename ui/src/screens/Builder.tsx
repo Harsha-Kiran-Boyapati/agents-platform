@@ -121,6 +121,7 @@ function Dashboard() {
               </button>
             </div>
           </div>
+          <p className="note">Projects here are public: anyone with the link can see what you build.</p>
           {error && <p className="err">{error}</p>}
           <div className="chips">
             {IDEAS.map(([label, prompt]) => (

@@ -6,7 +6,8 @@ import { Chip, CopyId, Crumbs, Empty, Pill, Skeleton, Tile } from '../ui'
 
 export function AgentDetail({ id }: { id: string }) {
   const { value: a } = useLoad(() => api.agent(id), [id])
-  const { authed } = useSession()
+  const { authed, mine } = useSession()
+  const [, again] = useState(0)
   // the public view of a product agent is its definition; sessions are a person's own
   const { value: sessions } = useLoad(() => authed ? api.sessions(id) : Promise.resolve([]), [id, authed])
   const [raw, setRaw] = useState(false)
@@ -25,6 +26,13 @@ export function AgentDetail({ id }: { id: string }) {
         <div className="row">
           <button className="ghost" onClick={() => setRaw(r => !r)}>
             {raw ? 'Rendered' : 'Raw'}</button>
+          {mine(a.owner) && (
+            <button className="ghost" title="Private hides this agent and its sessions from everyone but you and the admin"
+                    onClick={async () => {
+                      await api.updateAgent(a.id, { visibility: a.visibility === 'private' ? 'public' : 'private' })
+                      again(n => n + 1); location.reload()
+                    }}>{a.visibility === 'private' ? 'Private · make public' : 'Public · make private'}</button>
+          )}
           {authed && <button className="primary" onClick={async () => {
             const s = await api.createSession({ agent: a.id }); go(`#/sessions/${s.id}`)
           }}>Start session</button>}

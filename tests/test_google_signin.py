@@ -193,7 +193,7 @@ def test_a_google_account_nobody_invited_gets_nothing(client, made, google):
     assert r.status_code == 403
     assert r.json()["error"] == "not_invited" and r.json()["email"] == "stranger@example.com"
     assert "set-cookie" not in r.headers
-    assert client.get("/v1/sessions").status_code == 401
+    assert client.get("/v1/me").status_code == 401
 
 
 def test_an_unverified_email_is_not_believed(client, made, google):
@@ -270,7 +270,7 @@ def test_a_login_expires(client, made, google):
     sign_in(client, google, "alice@example.com")
     assert client.get("/v1/agents").status_code == 200
     db.q("UPDATE logins SET expires_at = now() - interval '1 minute' WHERE key_id = %s", k["id"])
-    assert client.get("/v1/sessions").status_code == 401
+    assert client.get("/v1/me").status_code == 401
 
 
 def test_signing_out_ends_that_login_and_clears_the_cookie(client, made, google):
@@ -295,7 +295,7 @@ def test_a_made_up_login_token_is_just_unauthorized(client):
     assert client.get("/v1/agents", headers=bearer(keys.LOGIN_PREFIX + "x" * 43)).status_code == 401
 
 
-def test_two_people_signed_in_with_google_cannot_see_each_others_sessions(client, made, google):
+def test_two_people_signed_in_with_google_can_read_but_not_change_each_others_sessions(client, made, google):
     invite(client, made, "alice@example.com")
     invite(client, made, "bob@example.com")
     sign_in(client, google, "alice@example.com")
@@ -305,8 +305,11 @@ def test_two_people_signed_in_with_google_cannot_see_each_others_sessions(client
     bob = client.cookies.get(auth.COOKIE)
     client.cookies.clear()
     sid = make_session(client, made, alice)
-    assert client.get(f"/v1/sessions/{sid}", headers=bearer(bob)).status_code == 404
-    assert client.get(f"/v1/sessions/{sid}", headers=bearer(alice)).status_code == 200
+    assert client.get(f"/v1/sessions/{sid}", headers=bearer(bob)).status_code == 200      # readable
+    assert client.post(f"/v1/sessions/{sid}", json={"title": "mine now"},
+                       headers=bearer(bob)).status_code == 403                             # not editable
+    assert client.post(f"/v1/sessions/{sid}", json={"title": "ok"},
+                       headers=bearer(alice)).status_code == 200
 
 
 # ---- a Google login is still bound by the cap, and by a ceiling over everyone
@@ -390,7 +393,7 @@ def test_an_admin_email_signs_in_as_the_admin(client, made, google, admins):
     admins("boss@example.com")
     r = sign_in(client, google, "boss@example.com")
     assert r.status_code == 200 and r.json()["admin"] is True
-    assert client.get("/v1/me").json() == {"admin": True}
+    assert client.get("/v1/me").json()["admin"] is True
     assert client.get("/v1/keys").status_code == 200        # the admin-only surface
     mine = client.post("/v1/agents", json={"name": "bosses"})
     made["agents"].append(mine.json()["id"])
@@ -409,7 +412,7 @@ def test_the_admin_sees_what_guests_made_and_a_guest_does_not_see_the_admin(clie
     assert client.get(f"/v1/sessions/{theirs}", headers=bearer(admin)).status_code == 200
     assert theirs in [s["id"] for s in client.get("/v1/sessions", headers=bearer(admin)).json()["data"]]
     # and the reverse: a guest is not the admin, and cannot reach the admin's surface
-    assert client.get("/v1/me", headers=bearer(alice)).json() == {"admin": False}
+    assert client.get("/v1/me", headers=bearer(alice)).json()["admin"] is False
     assert client.get("/v1/keys", headers=bearer(alice)).status_code == 404
 
 
@@ -450,7 +453,7 @@ def test_admin_wins_when_the_same_address_is_also_an_invite(client, made, google
     admins("boss@example.com")
     invite(client, made, "boss@example.com", spend_cap_cents=1)
     assert sign_in(client, google, "boss@example.com").json()["admin"] is True
-    assert client.get("/v1/me").json() == {"admin": True}
+    assert client.get("/v1/me").json()["admin"] is True
 
 
 def test_an_admin_login_is_hashed_at_rest_and_signs_out(client, made, google, admins):
@@ -474,7 +477,7 @@ def test_the_admin_has_no_cap_and_no_ceiling_when_signed_in_with_google(client, 
 
 
 def test_a_pasted_admin_token_still_works_for_scripts(client, made):
-    assert client.get("/v1/me", headers=bearer(ADMIN)).json() == {"admin": True}
+    assert client.get("/v1/me", headers=bearer(ADMIN)).json()["admin"] is True
 
 
 # ---- open sign-in: anyone with a Google account, $1 of usage --------------------
@@ -526,13 +529,14 @@ def test_products_are_public_and_a_guest_can_start_a_session_on_one(client, made
     made["keys"].append(keys.by_email("guest3@example.com")["id"])
     s = client.post("/v1/sessions", json={"agent": aid})
     assert s.status_code == 201, s.text
-    assert client.get(f"/v1/agents/{aid}").status_code == 404
-    # an agent that is not a product stays private
+    assert client.get(f"/v1/agents/{aid}").status_code == 200          # readable, like all of it
+    assert client.post(f"/v1/agents/{aid}", json={"name": "mine"}).status_code == 403
+    # an agent that is not a product cannot be started from by a guest
     other = make_agent(client, made, ADMIN)
     assert client.post("/v1/sessions", json={"agent": other}).status_code == 404
 
 
-def test_without_a_credential_you_can_read_product_agents_and_nothing_else(client, made):
+def test_without_a_credential_you_can_read_everything_public_and_change_nothing(client, made):
     r = client.post("/v1/agents", headers=bearer(ADMIN), json={
         "name": "Shop", "model": "anthropic/claude-sonnet-5.5", "system": "s",
         "metadata": {"product": "TestShop2", "slug": "ts2", "path": "/ts2", "blurb": "b"}})
@@ -541,9 +545,33 @@ def test_without_a_credential_you_can_read_product_agents_and_nothing_else(clien
     hidden = make_agent(client, made, ADMIN)
     anon = TestClient(app)
     assert pid in [a["id"] for a in anon.get("/v1/agents").json()["data"]]
-    assert hidden not in [a["id"] for a in anon.get("/v1/agents").json()["data"]]
+    assert hidden in [a["id"] for a in anon.get("/v1/agents?limit=200").json()["data"]]  # public by default
     assert anon.get(f"/v1/agents/{pid}").status_code == 200
-    assert anon.get(f"/v1/agents/{hidden}").status_code == 401        # not a product
-    assert anon.post("/v1/agents", json={"name": "x"}).status_code == 401
-    assert anon.get("/v1/sessions").status_code == 401
-    assert anon.get("/v1/keys").status_code == 401
+    assert anon.post("/v1/agents", json={"name": "x"}).status_code == 401   # reading only
+    assert anon.get("/v1/keys").status_code == 401                          # the people are the admin's
+
+
+def test_a_private_agent_and_its_sessions_are_hidden_from_everyone_but_owner_and_admin(client, made, google, monkeypatch):
+    monkeypatch.setenv("PLATFORM_OPEN_SIGNIN", "1")
+    sign_in(client, google, "owner@example.com")
+    owner = client.cookies.get(auth.COOKIE)
+    made["keys"].append(keys.by_email("owner@example.com")["id"])
+    client.cookies.clear()
+    aid = make_agent(client, made, owner)
+    sid = client.post("/v1/sessions", json={"agent": aid}, headers=bearer(owner)).json()["id"]
+    anon = TestClient(app)
+    # public by default: anyone can read it
+    assert anon.get(f"/v1/agents/{aid}").status_code == 200
+    assert anon.get(f"/v1/sessions/{sid}").status_code == 200
+    assert aid in [a["id"] for a in anon.get("/v1/agents?limit=200").json()["data"]]
+    # the owner hides it
+    r = client.post(f"/v1/agents/{aid}", json={"visibility": "private"}, headers=bearer(owner))
+    assert r.status_code == 200 and r.json()["visibility"] == "private"
+    for url in (f"/v1/agents/{aid}", f"/v1/sessions/{sid}", f"/v1/sessions/{sid}/transcript"):
+        assert anon.get(url).status_code == 404, url
+        assert client.get(url, headers=bearer(owner)).status_code == 200
+        assert client.get(url, headers=bearer(ADMIN)).status_code == 200
+    assert aid not in [a["id"] for a in anon.get("/v1/agents?limit=200").json()["data"]]
+    assert sid not in [s["id"] for s in anon.get("/v1/sessions?limit=200").json()["data"]]
+    assert client.post(f"/v1/agents/{aid}", json={"visibility": "sideways"},
+                       headers=bearer(owner)).status_code == 400
