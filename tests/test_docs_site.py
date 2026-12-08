@@ -104,12 +104,22 @@ def test_the_site_asks_not_to_be_indexed(site):
     assert 'name="robots" content="noindex"' in _html(out, "architecture")
 
 
-def test_the_architecture_reference_renders_its_tables_and_diagrams(site):
+def test_how_it_works_renders_its_tables_and_diagrams(site):
     out, _ = site
     h = _html(out, "architecture")
-    assert h.count("<table>") >= 10
-    assert "┌─ loop" in h, "the box-drawing diagram did not survive"
-    assert 'id="8-the-sandbox-lifecycle"' in h
+    assert h.count("<table") >= 2
+    assert "┌─ each step" in h, "the box-drawing diagram did not survive"
+    assert 'id="the-system"' in h
+
+
+def test_endpoints_show_their_method_and_adr_status_is_a_badge_not_raw_front_matter(site):
+    out, slugs = site
+    h = _html(out, "api")
+    assert '<span class="verb post">POST</span><span class="path">/v1/agents</span>' in h
+    assert '<span class="verb delete">DELETE</span>' in h
+    for slug in slugs:
+        assert "status: accepted" not in _html(out, slug), f"{slug}: front matter shows raw"
+    assert 'class="status"' in _html(out, "adr/0015-a-sandbox-lifecycle-is-chosen-per-agent")
 
 
 def test_titles_show_inline_code_rather_than_raw_backticks(site):
@@ -119,13 +129,13 @@ def test_titles_show_inline_code_rather_than_raw_backticks(site):
         nav = h[h.index("<nav>"):h.index("</nav>")]
         assert "`" not in nav, f"{slug or 'index'}: a backtick shows in the nav"
         assert "`" not in re.search(r"<title>(.*?)</title>", h).group(1)
-    assert "<code>processed_at</code>" in _html(out, "architecture")
+    assert "<code>processed_at</code>" in _html(out, "events")
 
 
 def test_a_page_with_sections_gets_an_on_this_page_list_instead_of_a_run_on_contents(site):
     out, _ = site
     h = _html(out, "architecture")
-    assert "On this page" in h and 'href="#8-the-sandbox-lifecycle"' in h
+    assert "On this page" in h and 'href="#the-system"' in h
     assert "<strong>Contents</strong>" not in h, "the hand-written contents list is still there"
     assert "Contents 1." not in re.sub(r"<[^>]+>", " ", h), "it rendered as one paragraph"
     assert "On this page" not in _html(out, ""), "the index has no sections to list"
@@ -133,8 +143,6 @@ def test_a_page_with_sections_gets_an_on_this_page_list_instead_of_a_run_on_cont
 
 def test_an_escaped_pipe_in_a_table_cell_shows_as_a_pipe(site):
     out, slugs = site
-    h = _html(out, "architecture")
-    assert "<code>start(handle | None) → instance</code>" in h
     for slug in slugs:
         assert "\\|" not in _html(out, slug), f"{slug}: a backslash-pipe shows on the page"
 

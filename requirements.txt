@@ -18,6 +18,7 @@ httpx
 # Renders the public documentation to static HTML at image build time
 # (deploy/build_docs.py). Not imported by the running server.
 markdown==3.11.3
+pygments==2.21.0     # code highlighting in those pages
 
 # Verifies the ID token Google hands the browser (api/signin.py): signature, expiry,
 # audience, issuer. `requests` is the transport it fetches Google's keys with.

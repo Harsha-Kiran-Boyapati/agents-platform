@@ -587,8 +587,8 @@ Docker's own firewall rules bypass `ufw`, so a bare `7233:7233` would have expos
 Temporal's control plane. `deploy/deploy.sh` ships the committed code and restarts;
 `deploy/smoke.py` runs the eight acceptance steps against a live URL.
 
-**Public documentation.** `deploy/build_docs.py` renders a chosen set of pages (this
-reference, `API.md`, the glossary and the ADRs) to static HTML when the
+**Public documentation.** `deploy/build_docs.py` renders the pages in `docs/site/`
+(written for people using the platform) and the ADRs to static HTML when the
 image is built, and the app serves it at `/docs/` **without a token** — only `/v1` is
 guarded. The journals are deliberately not on the list. The pages ask search engines not
 to index them. A checkout that never built them simply has no `/docs` route.

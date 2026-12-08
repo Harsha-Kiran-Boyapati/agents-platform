@@ -1,3 +1,7 @@
+---
+status: accepted — amended 2026-12-08: reads are public; only writes are owned
+---
+
 # Identity is an invite key, and ownership is enforced by path
 
 Letting other people try the platform needed one thing it deliberately did not

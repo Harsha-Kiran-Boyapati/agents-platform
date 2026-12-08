@@ -1,7 +1,13 @@
+---
+status: accepted — built 2026-12-08
+---
+
 # A sandbox lifecycle is chosen per agent
 
-**Status: proposed, 2026-12-07. Not built.** Nothing in the code changes until
-the open checks at the end are run.
+**As built (2026-12-08)**, three details differ from the decision below: an agent
+names one `port`, not a list; the preview is E2B's own public URL rather than a route
+of ours (decision 7); and there is no reaper or paused retention yet (decision 8),
+so a kept box lives until its session is deleted, which kills it.
 
 ADR-0012 made one lifecycle the only lifecycle: a fresh instance per turn,
 seeded from a filesystem snapshot and killed at the end. That is right for the

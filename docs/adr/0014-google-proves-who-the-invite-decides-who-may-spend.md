@@ -1,3 +1,7 @@
+---
+status: accepted — amended 2026-12-08: open sign-in gives any verified address the default cap
+---
+
 # Google proves who someone is; the invite decides who may spend
 
 ADR-0013 ended with a promise: signing in with Google "would replace how a key is
