@@ -28,7 +28,7 @@ from store import events as log
 from store import keys, sessions
 from tools import registry_for
 
-from . import client, compact, gate
+from . import checkpoints, client, compact, gate
 from . import tools as tools_mod
 from .heartbeat import heartbeating
 
@@ -452,6 +452,8 @@ def close_sandbox(i: "CloseSandboxInput") -> str | None:
     prior = sessions.set_snapshot(i.session_id, handle)
     if prior and prior != handle:
         sandbox.backend().discard(prior)
+    if cfg.get("lifecycle") == "session":
+        checkpoints.save(i.session_id, i.instance, cfg)     # a version of the files, ours to keep
     return handle
 
 

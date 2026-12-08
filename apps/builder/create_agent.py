@@ -33,8 +33,14 @@ START = "cd app && exec npm run dev > ../preview.log 2>&1"
 
 # `builder` is built by template/build.py: Node 22, a C++ toolchain, and the
 # starter app with its packages installed.
+# `save`: after each turn the platform keeps a version of `app/` (leaving out packages,
+# build output and the database), which gives History: download and revert. After a
+# revert it runs `after` so the packages match the restored package.json.
+SAVE = {"dir": "app",
+        "exclude": ["node_modules", "dist", "data.db", "data.db-shm", "data.db-wal", ".vite"],
+        "after": "cd app && npm install --no-audit --no-fund > /dev/null 2>&1; true"}
 SANDBOX = {"lifecycle": "session", "port": 3000, "start": START, "idle_seconds": 600,
-           "template": "builder"}
+           "template": "builder", "save": SAVE}
 
 
 def definition(model: str) -> dict:

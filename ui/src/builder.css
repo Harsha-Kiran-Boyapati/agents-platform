@@ -39,7 +39,7 @@ input.pname { background: var(--card); border-color: #cfc9bf; outline: 0; width:
 .btn.solid { background: var(--pop); color: #fff; font-weight: 500; }
 .btn.solid:hover { background: #3a3632; color: #fff; }
 .btn.icon { width: 32px; padding: 0; justify-content: center; }
-.btn.on { background: var(--well); color: var(--ink); }
+.btn.pressed { background: var(--well); color: var(--ink); }
 .btn.tab { background: var(--well); color: var(--ink); font-weight: 500; }
 .sep { width: 1px; height: 18px; background: var(--line); margin: 0 6px; flex: none; }
 .pathbox { display: flex; align-items: center; height: 32px; min-width: 120px; width: 240px; max-width: 34%;
@@ -146,3 +146,18 @@ input.pname { background: var(--card); border-color: #cfc9bf; outline: 0; width:
   background: transparent; transition: background .12s; }
 .bsplit:hover::before { background: #cfc9bf; }
 .bsplit:active::before { background: var(--ink-3); }
+
+/* History: a panel over the chat column listing the saved versions */
+.bhist { position: absolute; z-index: 6; top: 52px; left: 14px; bottom: 14px; width: calc(var(--chatw) - 26px);
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px 12px;
+  overflow-y: auto; box-shadow: 0 12px 40px -12px rgba(60, 40, 20, .25); }
+.bhist .hhead { display: flex; align-items: center; padding: 2px 0 6px; }
+.bhist ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.bhist li { border: 1px solid var(--line-2); border-radius: 12px; padding: 10px 12px; }
+.bhist .hrow { display: flex; justify-content: space-between; gap: 8px; }
+.bhist .hwhen { color: var(--ink-3); font-size: 12.5px; }
+.bhist .hlabel { color: var(--ink-2); margin: 4px 0 8px; font-size: 13px; line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.bhist .hacts { display: flex; gap: 6px; }
+.bhist .hacts .btn { height: 28px; border-color: var(--line); }
+.bhist .hnone { color: var(--ink-3); }

@@ -20,7 +20,7 @@ class NoCacheStatic(StaticFiles):
 
 from store import db
 
-from . import agents, auth, events, keys, sessions, signin
+from . import agents, auth, checkpoints, events, keys, sessions, signin
 
 _ROOT = pathlib.Path(__file__).parent.parent
 _UI = _ROOT / "ui" / "dist"
@@ -84,6 +84,9 @@ routes = [
     Route("/v1/sessions/{id}", sessions.delete, methods=["DELETE"]),
     Route("/v1/sessions/{id}/threads", sessions.threads, methods=["GET"]),
     Route("/v1/sessions/{id}/preview", sessions.preview, methods=["GET"]),
+    Route("/v1/sessions/{id}/checkpoints", checkpoints.list_, methods=["GET"]),
+    Route("/v1/sessions/{id}/checkpoints/{seq}/download", checkpoints.download, methods=["GET"]),
+    Route("/v1/sessions/{id}/checkpoints/{seq}/restore", checkpoints.restore, methods=["POST"]),
     Route("/v1/sessions/{id}/events", events.send, methods=["POST"]),
     Route("/v1/sessions/{id}/events", events.list_, methods=["GET"]),
     Route("/v1/sessions/{id}/events/stream", events.stream, methods=["GET"]),

@@ -146,3 +146,18 @@ ALTER TABLE agent_versions ADD COLUMN IF NOT EXISTS sandbox JSONB NOT NULL DEFAU
 -- The box a `session`-lifecycle agent keeps between turns. A cache of
 -- fs_snapshot, never the state itself: NULL or a dead id means start fresh.
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS sandbox_instance TEXT;
+
+-- Checkpoints: the files a `session` agent's turn left, kept by us as well as in the
+-- sandbox snapshot, so they can be listed, downloaded and restored. One per turn that
+-- changed anything. Small by construction: the agent names a directory and what to leave out.
+CREATE TABLE IF NOT EXISTS checkpoints (
+    id          TEXT        PRIMARY KEY,
+    session_id  TEXT        NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    seq         INTEGER     NOT NULL,
+    label       TEXT,                                -- what was asked in the turn that made it
+    digest      TEXT        NOT NULL,                -- of the files' names and contents, not the archive
+    size        INTEGER     NOT NULL,
+    data        BYTEA       NOT NULL,                -- a .tar.gz of the saved directory
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (session_id, seq)
+);

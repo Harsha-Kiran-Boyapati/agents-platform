@@ -184,6 +184,21 @@ Prompt: "A shared reading list: anyone can add a book with a title and author, m
 - After about a minute the preview appeared with a finished design. The app was named "Shelf", with a serif heading and a one-line tagline, warm cream background, rounded inputs, a muted terracotta button, and an empty state that says what to do ("No books yet, add the first one."). A toast narrated a late fix ("Making the read checkbox respond instantly").
 - Takeaway for Builder: the gap is taste, not layout. Our system prompt should ask for a distinct name, one font pairing, a warm palette and a worded empty state, and the chat should open with a short plan line before the tool cards.
 
+## 4a. History: versions of a project's files (built)
+
+The code of a project lived only in an E2B snapshot, which cannot be listed, downloaded or rolled back. So the platform now keeps its own copy.
+
+| # | Decision | Why |
+|---|---|---|
+| H1 | After each turn that changed files, the platform saves a **checkpoint**: a `.tar.gz` of the directory named in the agent's `sandbox.save` (`dir`, `exclude`, `after`). Stored in Postgres (`checkpoints` table, `bytea`), deduplicated by the files' names and contents | Builder's `app/` without packages is ~20 KB, so no object store is needed. No new infrastructure |
+| H2 | Reads the files with the existing `execute` call (tar, base64), writes them back the same way in 60 KB chunks | No new sandbox verb; both backends work unchanged |
+| H3 | API: `GET /v1/sessions/{id}/checkpoints`, `.../{seq}/download`, `POST .../{seq}/restore` | Reads are public like everything else; restore is the owner's (or admin's) |
+| H4 | Revert replaces everything in the directory except `exclude`, runs `after` (Builder: `npm install`), restarts the dev server, and is itself saved as a new version ("Restored version N") | Nothing is ever lost by reverting; the database file and packages are kept as they are |
+| H5 | Revert needs the live box and no running turn. If the box has stopped, it says to send a message first, as the preview does | Waking a box belongs to a turn; not worth a second path |
+| H6 | Builder: a **History** button opens a panel with a version per change (what was asked, when), Download, and Revert to this version | Lovable's History / Revert |
+
+Tested on E2B: a version of the habit tracker was 18 KB; a follow-up added a version; reverting to the first took 12 s and the dark-mode change was gone with the app still serving. Not covered: reverting a change that edited `package.json` (the `after` step reinstalls, untested live), and the database contents, which a revert does not touch.
+
 ## 4b. Publishing to Cloudflare (design, not built)
 
 Goal: a **Publish** button, as in Lovable, that puts a project on a public address that keeps working when the sandbox is gone. Generated apps are published to Cloudflare Workers with D1 (Cloudflare's SQLite); the sandbox stays what it is, the place the app is built and previewed.

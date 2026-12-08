@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Block, ago, api } from '../api'
+import { type Block, type Checkpoint, ago, api } from '../api'
 import { useLoad, useSessionStream } from '../hooks'
 import { navigate } from '../nav'
 import { Prose } from '../prose'
@@ -50,6 +50,7 @@ const IPanelR = () => <Icon d="M3 5h18v14H3zM15 5v14" />
 const IUp = () => <Icon d="M12 19V5M5 12l7-7 7 7" />
 const IStop = () => <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /></svg>
 const ICheck = () => <Icon d="M5 12l5 5 9-10" />
+const IHistory = () => <Icon d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v5l3 2" />
 const ICross = () => <Icon d="M6 6l12 12M18 6L6 18" />
 
 // Example prompts that fill the box: a demo should never open on a blank field.
@@ -147,6 +148,53 @@ function Dashboard() {
   )
 }
 
+// ---- history --------------------------------------------------------------
+
+/** The versions of a project's files, one per turn that changed them. Reverting
+ *  puts the files back in the running sandbox; the project then carries on from
+ *  there, and the revert is itself a new version, so nothing is lost. */
+function History({ id, canEdit, running, onRestored, onClose }: {
+  id: string; canEdit: boolean; running: boolean; onRestored: () => void; onClose: () => void
+}) {
+  const { value: versions, reload } = useLoad(() => api.checkpoints(id).catch(() => [] as Checkpoint[]), [id])
+  const [busy, setBusy] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const revert = async (v: Checkpoint) => {
+    setBusy(v.seq); setError(null)
+    try { await api.restoreCheckpoint(id, v.seq); reload(); onRestored() }
+    catch (e) {
+      // the server's message is the useful part: "the sandbox has stopped; send a message..."
+      const m = String(e).match(/"error":\s*"([^"]+)"/)
+      setError(m ? m[1] : String(e).slice(0, 160))
+    }
+    setBusy(null)
+  }
+  return (
+    <aside className="bhist">
+      <div className="hhead"><b>History</b><span className="sp" />
+        <button className="btn icon" onClick={onClose} aria-label="Close history"><ICross /></button></div>
+      {error && <p className="errbox">{error}</p>}
+      {!versions ? <p className="hnone">Loading…</p>
+        : !versions.length ? <p className="hnone">No versions yet. One is saved after each change.</p>
+        : <ul>{versions.map((v, i) => (
+            <li key={v.id}>
+              <div className="hrow">
+                <b>{i === 0 ? 'Latest' : `Version ${v.seq}`}</b>
+                <span className="hwhen">{ago(v.created_at)}</span>
+              </div>
+              <div className="hlabel">{v.label || 'Untitled change'}</div>
+              <div className="hacts">
+                <a className="btn" href={`/v1/sessions/${id}/checkpoints/${v.seq}/download`}>Download</a>
+                {canEdit && i > 0 && (
+                  <button className="btn" disabled={running || busy !== null}
+                          title={running ? 'Wait for the build to finish' : undefined}
+                          onClick={() => revert(v)}>{busy === v.seq ? 'Reverting…' : 'Revert to this version'}</button>)}
+              </div>
+            </li>))}</ul>}
+    </aside>
+  )
+}
+
 // ---- editor ---------------------------------------------------------------
 
 /** One line for a tool call, in words a user reads. The console shows the raw
@@ -234,6 +282,8 @@ function Project({ id }: { id: string }) {
   const [chatW, setChatW] = useState(() => Number(localStorage.getItem('builder-chatw')) || 400)
   const [path, setPath] = useState('/')
   const [reload, setReload] = useState(0)
+  const [hist, setHist] = useState(false)
+  const { mine } = useSession()
   const [copied, setCopied] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
   const wasRunning = useRef(false)
@@ -287,7 +337,7 @@ function Project({ id }: { id: string }) {
     setCopied(true); setTimeout(() => setCopied(false), 2000)
   }
   const dev = (d: Device, label: string, I: () => React.JSX.Element) => (
-    <button className={`btn icon${device === d ? ' on' : ''}`} title={label} aria-label={label}
+    <button className={`btn icon${device === d ? ' pressed' : ''}`} title={label} aria-label={label}
             onClick={() => setDevice(d)}><I /></button>
   )
 
@@ -299,7 +349,7 @@ function Project({ id }: { id: string }) {
           <a href="/" className="mark" title="Home">P</a>
           <ProjectName id={id} title={s.title || 'Untitled project'} onSaved={refresh} />
           <span className="sp" />
-          <button className={`btn icon${pv ? '' : ' on'}`} onClick={togglePreview}
+          <button className={`btn icon${pv ? '' : ' pressed'}`} onClick={togglePreview}
                   title={pv ? 'Hide preview' : 'Show preview'}
                   aria-label={pv ? 'Hide preview' : 'Show preview'}><IPanelR /></button>
         </div>
@@ -324,6 +374,8 @@ function Project({ id }: { id: string }) {
                      title="Open in new tab" aria-label="Open in new tab"><IOut /></a>}
           </>}
           <span className="sp" />
+          <button className={`btn${hist ? ' pressed' : ''}`} onClick={() => setHist(h => !h)}
+                  title="Versions of this project's files"><IHistory />History</button>
           <a href={`/#/platform/sessions/${id}`} className="btn">View in console</a>
           <button className="btn solid" onClick={share} disabled={!base}
                   title="Copy a link anyone can open to see the app">{copied ? 'Link copied' : 'Share'}</button>
@@ -333,6 +385,9 @@ function Project({ id }: { id: string }) {
                           role="separator" aria-orientation="vertical" aria-label="Resize chat"
                           title="Drag to resize, double-click to reset" />}
       <div className="bbody">
+        {hist && <History id={id} canEdit={mine(s.owner)} running={!!running}
+                          onClose={() => setHist(false)}
+                          onRestored={() => { refresh(); setReload(n => n + 1) }} />}
         <div className="bchat">
           <div className="bscroll" ref={scroller}><Chat blocks={blocks ?? []} running={!!running} /></div>
           {done ? <div className="bended">This project's session has ended.</div> : (

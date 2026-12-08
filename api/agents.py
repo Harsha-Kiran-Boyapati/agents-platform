@@ -43,7 +43,7 @@ def _bad_sandbox(cfg) -> str | None:
         return None
     if not isinstance(cfg, dict):
         return "sandbox must be an object"
-    unknown = set(cfg) - {"lifecycle", "port", "start", "idle_seconds", "template"}
+    unknown = set(cfg) - {"lifecycle", "port", "start", "idle_seconds", "template", "save"}
     if unknown:
         return f"sandbox: unknown field(s) {sorted(unknown)}"
     if cfg.get("lifecycle", "turn") not in ("turn", "session"):
@@ -55,6 +55,18 @@ def _bad_sandbox(cfg) -> str | None:
         return "sandbox.start must be a command string"
     if "template" in cfg and (not isinstance(cfg["template"], str) or not cfg["template"].strip()):
         return "sandbox.template must be a template name"
+    if "save" in cfg:
+        sv = cfg["save"]
+        if (not isinstance(sv, dict) or set(sv) - {"dir", "exclude", "after"}
+                or not isinstance(sv.get("dir"), str) or not sv["dir"].strip()
+                or sv["dir"].startswith("/") or ".." in sv["dir"].split("/")
+                or not isinstance(sv.get("exclude", []), list)
+                or any(not isinstance(e, str) or not e or "/" in e for e in sv.get("exclude", []))
+                or not isinstance(sv.get("after", ""), str)):
+            return ('sandbox.save is {"dir": a relative folder, "exclude": [names], '
+                    '"after": a command}')
+        if cfg.get("lifecycle") != "session":
+            return 'sandbox.save needs lifecycle "session"'
     if "idle_seconds" in cfg and (not isinstance(cfg["idle_seconds"], int)
                                   or isinstance(cfg["idle_seconds"], bool)
                                   or cfg["idle_seconds"] < 60):

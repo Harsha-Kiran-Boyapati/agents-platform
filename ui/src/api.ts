@@ -79,6 +79,10 @@ export type Person = {
 };
 
 /** A product card's worth of an agent. Public: the home screen shows it before sign-in. */
+/** One saved version of a session's files. */
+export type Checkpoint = { id: string; seq: number; label: string | null; size: number;
+                           created_at: string }
+
 export type Product = { id: string; product: string; slug: string | null;
                         path: string | null; blurb: string | null }
 
@@ -99,6 +103,10 @@ export const api = {
     all<Session>(`/sessions${agentId ? `?agent_id=${agentId}` : ''}`),
   session: (id: string) => req<Session>(`/sessions/${id}`),
   createSession: (b: Record<string, unknown>) => req<Session>('/sessions', b),
+  checkpoints: (id: string) =>
+    req<{ data: Checkpoint[] }>(`/sessions/${id}/checkpoints`).then(b => b.data),
+  restoreCheckpoint: (id: string, seq: number) =>
+    req<{ restored: number }>(`/sessions/${id}/checkpoints/${seq}/restore`, {}),
   updateAgent: (id: string, b: Record<string, unknown>) => req<Agent>(`/agents/${id}`, b),
   updateSession: (id: string, b: Record<string, unknown>) => req<Session>(`/sessions/${id}`, b),
   events: (id: string, preview = false) =>
