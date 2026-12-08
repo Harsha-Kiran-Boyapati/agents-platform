@@ -156,7 +156,14 @@ def preview(request: Request):
         return J({"url": None, "port": cfg["port"],
                   "reason": "nothing built yet: the box starts with the first tool call"})
     import sandbox   # the box's address is the backend's to compute
-    return J({"url": sandbox.backend().expose(s["sandbox_instance"], cfg["port"]),
+    b = sandbox.backend()
+    # a box that was killed or expired still has an address, and it answers 502;
+    # reconnecting wakes a paused one and tells us about a gone one
+    if not b.resume(s["sandbox_instance"]):
+        return J({"url": None, "port": cfg["port"], "stopped": True,
+                  "reason": "the sandbox has stopped; send a message and it restarts "
+                            "from your last saved version"})
+    return J({"url": b.expose(s["sandbox_instance"], cfg["port"]),
               "port": cfg["port"]})
 
 

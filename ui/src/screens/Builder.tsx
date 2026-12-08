@@ -329,7 +329,9 @@ function Project({ id }: { id: string }) {
           <div className={`frame ${device}`}>
             {src
               ? <iframe key={`${src}#${reload}`} src={src} title="Preview" />
-              : <div className="waiting">{running ? 'Starting live preview…' : 'Your app appears here once it is built.'}</div>}
+              : <div className="waiting">{running ? 'Starting live preview…'
+                  : p?.reason?.startsWith('the sandbox') ? 'Preview stopped. Send a message and it restarts from your last saved version.'
+                  : 'Your app appears here once it is built.'}</div>}
           </div>
         </div>
       </div>
