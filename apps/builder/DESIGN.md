@@ -58,7 +58,7 @@ the default `turn` lifecycle and none of this.
 | 9a | Agent tools: `bash`, `write_file`, `edit_file`, `restart_preview` | Heredocs break on quoting; `edit_file` (one exact match) saves rewriting whole files on follow-ups. File tools are generic: any agent opts in by naming them in `tools`, built on `execute` alone (base64), so no new sandbox verb | **built** |
 | 10 | Model: **`deepseek/deepseek-v4.1-flash`** writes the apps, for testing and the demo (`create_agent.py` default; `--model` to compare) | Same lunch-poll prompt, one run each, 2026-12-08 (OpenRouter $ per M tokens in/out): **v4.1-flash** $0.05/$0.48, ~1¢, 60 s, used the file tools, tested one-vote-per-browser with two cookie jars, most polished UI; **v4-pro** $0.30/$4.40, ~3¢, 44 s, working but terser; Haiku 5.5 $0.10/$0.50, ~1¢, 55 s, still used a heredoc; Sonnet 5.5 $2/$10, ~9¢, 38 s. One run each is a sample, not an eval | agreed 2026-12-08 |
 | 11 | Showcase = agents.harshakiran.com; each product is an agent on the platform | Already deployed, already has invite keys and spend caps | agreed 2026-12-08 |
-| 11a | One site, three screens: **Home** (product cards), **Console** (the platform, as today), **Builder** (`#/build`, the product screen); each Builder screen links to the same session in the Console | The demo shows the product, then one click shows the platform underneath it: that link is the story. Console alone reads as a dev tool | **built** 2026-12-08 ([Home.tsx](../../ui/src/screens/Home.tsx), [Builder.tsx](../../ui/src/screens/Builder.tsx)); a reading-list app built end to end from the Builder screen |
+| 11a | One site, three screens: **Home** (product cards), **Console** (the platform, as today), **Builder** (`/builder`, the product screen, styled and worded after Lovable's editor, §4); each Builder screen links to the same session in the Console | The demo shows the product, then one click shows the platform underneath it: that link is the story. Console alone reads as a dev tool | **built** 2026-12-08 ([Home.tsx](../../ui/src/screens/Home.tsx), [Builder.tsx](../../ui/src/screens/Builder.tsx)); a reading-list app built end to end from the Builder screen |
 
 Not doing (no demo value yet): publishing apps to a public URL, GitHub sync,
 user accounts in generated apps, secrets, a landing page.
@@ -81,22 +81,77 @@ unless it adds a package.
 
 ## 4. How it looks
 
-Proposed, 2026-12-08. One site, one UI build (`ui/`), three screens:
+One site, one UI build (`ui/`), three screens. Built 2026-12-08.
 
-| Screen | URL | Who it is for | What it shows | Status |
-|---|---|---|---|---|
-| Home | `agents.harshakiran.com/` | a visitor | "Agents platform" line, a card per product (Builder live, month-end close live, SRE and equity research "later"), links to Console and Docs | new, small |
-| Console | `#/agents`, `#/sessions/<id>` | an engineer | the platform as it is: agents, versions, sessions, transcript, event inspector, tokens and cost, and the preview column | **built** |
-| Builder | `#/build`, `#/build/<session>` | a user | landing: one box "What do you want to build?" and recent apps; then chat (left) with tool steps collapsed to one line, live app (right), "View in console" and "Open app" in the header | new |
+| Screen | URL | Who it is for | What it shows |
+|---|---|---|---|
+| Home | `agents.harshakiran.com/` | a visitor | "Agents platform" line, a card per product (from agent metadata), links to Console and Docs |
+| Console | `/#/agents`, `/#/sessions/<id>` | an engineer | the platform as it is: agents, versions, sessions, transcript, event inspector, tokens and cost |
+| Builder | `/builder`, `/builder/<project>` | a user | the Lovable-style dashboard and editor below |
 
-Keeping the platform generic: the Builder screen is not Builder code. It is
-the view for any agent with a `session` sandbox that serves a port, and it is
-built from the Console's own parts (`Transcript`, `Composer`, `Preview`). Home
-cards come from each agent's `metadata` (`product`, `blurb`, `status`), set by
-`create_agent.py`, so adding the SRE agent adds a card without touching `ui/`.
+Keeping the platform generic: the Builder screens are not Builder code. They
+work for any agent registered with `metadata.slug = "builder"` and a `session`
+sandbox that serves a port. Home cards come from each agent's `metadata`
+(`product`, `blurb`, `path`), set by `create_agent.py`, so adding the SRE agent
+adds a card without touching `ui/`. The server answers `/builder` and
+`/builder/*` with the same single-page app as `/`.
 
-Below: the Console's session screen as built, with the preview column.
-"Inspector" swaps back to the event inspector.
+### Builder follows Lovable's editor
+
+Source: Lovable's docs, read 2026-12-08: [the editor map](https://docs.lovable.dev/features/projects/editor.md),
+[the project chat](https://docs.lovable.dev/features/projects/chat.md),
+[the preview](https://docs.lovable.dev/features/projects/preview.md) and
+[the dashboard](https://docs.lovable.dev/introduction/dashboard-overview.md);
+the deeper research is in `prep/ai-product-designs/lovable/` (preview.md,
+sandbox.md, code-sync.md). Rule: copy Lovable's layout and words where we have
+the feature behind them; never draw a control that does nothing.
+
+**Words** (Lovable's, used as they are):
+
+| Lovable says | Builder says / does | Notes |
+|---|---|---|
+| Project (not "session", not "app") | "Your projects", "Untitled project"; the console still says session | one project = one session |
+| Editor: **chat panel** left, **preview** right | same split; "Hide chat panel" toggle, Ctrl/Cmd+B | |
+| Project name in the top bar, click to rename | same; saves the session title | |
+| **Preview** tab, **Desktop / Tablet / Mobile view** | same names; frame at full width, 768 px, 390 px | |
+| Page selector: "Find page or enter path" | a path box with that placeholder; navigates the frame | we have no page list, so it only takes a path |
+| **Refresh**, **Open in new tab** | same | Lovable's Shift+Refresh restarts the environment; ours is not wired |
+| **Share** (preview link), **Publish** (live URL) | **Share** copies the preview link; no Publish | publishing is out of scope for the demo |
+| Prompt box: "Ask Lovable…" | "Ask Builder…" | Lovable's mode picker (Build, Chat, Plan) not built: Builder is always Build |
+| Stop button while working | same; the box shows "Building…" | |
+| Activity cards for file edits and commands | one card of steps per reply ("Wrote app/api.js", "Checked the build", "Tested the API"); a failed step says "(failed)" | |
+| "Starting live preview…" | same text while the sandbox starts | |
+| **View in console** | ours: the same project in the platform | the demo's second beat |
+
+**Not built, on purpose** (each needs a feature we do not have): History and
+revert ("Revert to this version", "Undo latest edit"), the Code and Files tabs,
+Publish and domains, "Worked for / Credits used" per message, "Try to fix",
+"Still building? Keep building" (needs a paused-sandbox signal), preview
+toolbar (select elements, edit text, annotate), Plan and Chat modes,
+collaborators and comments, the sidebar with a project switcher.
+Smallest next steps, by demo value: History with revert (a version per turn, as
+in code-sync.md), "Worked for" per message (we have the event times), Publish.
+
+**Look**: light and warm, unlike the console. A soft pastel background and one
+large rounded prompt box on the dashboard, with example prompts as chips so the
+demo never starts on a blank field. In the editor, the project name sits above
+the chat and the preview controls above the preview, as in Lovable's top bar;
+the app runs in a bordered frame on a grey well.
+
+```
+┌ P  Shared reading list  ▢ │ ◉ Preview │ 🖥 ▭ ▯  [ /            ]  ↻ ↗       View in console  [Share] ┐
+├────────────────────────────┬────────────────────────────────────────────────────────────────────────┤
+│ you: Add a search box…     │ ┌ frame ─────────────────────────────────────────────────────────────┐ │
+│ ┌ ✓ Edited app/src/App.jsx │ │   Shared reading list                                              │ │
+│ │ ✓ Checked the build      │ │   [ Title ] [ Author ] [Add to the list]                           │ │
+│ └ ✓ Tested the API         │ │   All · To read (0)                                  Refresh       │ │
+│ Added a search box above…  │ │   [ Search by title or author…                              ]      │ │
+│ ( Ask Builder…          ↑ )│ └────────────────────────────────────────────────────────────────────┘ │
+└────────────────────────────┴────────────────────────────────────────────────────────────────────────┘
+```
+
+The Console's own session screen, for comparison, also shows the preview
+column; "Inspector" swaps back to the event inspector.
 
 ```
 ┌ Sessions / sesn_…  Todo app  ● Running  Builder · v1   2m  12k/3k   [Interrupt] ┐

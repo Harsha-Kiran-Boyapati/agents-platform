@@ -1,82 +1,138 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Block, ago, api } from '../api'
-import { go, useLoad, useSessionStream } from '../hooks'
+import { useLoad, useSessionStream } from '../hooks'
+import { navigate } from '../nav'
 import { Prose } from '../prose'
-import { Empty } from '../ui'
-import { Preview } from './SessionDetail'
+import '../builder.css'
 
 /** The product screen for any agent that serves what it builds (a `session`
- *  sandbox with a port). Not Builder code: it reads the same session the
- *  console does and hides the machinery the console exists to show.
+ *  sandbox with a port), found by its `slug` metadata. Not Builder code: it
+ *  reads the same session the console does and hides the machinery the console
+ *  exists to show.
  *
- *    #/build/<agent>             landing: what do you want to build, recent apps
- *    #/build/<agent>/<session>   chat on the left, the running app on the right
+ *  The layout and the words follow Lovable's editor (apps/builder/DESIGN.md §4
+ *  lists each term and where it comes from):
+ *
+ *    /builder            dashboard: a prompt box, then your projects
+ *    /builder/<project>  editor: chat panel on the left, preview on the right
  */
-export function Builder({ agentId, sessionId }: { agentId: string; sessionId?: string }) {
-  return sessionId ? <Build agentId={agentId} id={sessionId} /> : <Landing agentId={agentId} />
+/** A project is a platform session; the address shows it as a project id. */
+const projectId = (sessionId: string) => sessionId.replace(/^sesn_/, 'proj_')
+const sessionIdOf = (project: string) => project.replace(/^proj_/, 'sesn_')
+
+export function Builder({ sessionId: project }: { sessionId?: string }) {
+  return project ? <Project id={sessionIdOf(project)} /> : <Dashboard />
 }
 
-function Top({ agentId, name, title, right }: {
-  agentId: string; name: string; title?: string | null; right?: React.ReactNode
+/** A link that stays in the app. Modified clicks keep their browser meaning. */
+function L({ to, className, title, children }: {
+  to: string; className?: string; title?: string; children: React.ReactNode
 }) {
   return (
-    <header className="btop">
-      <a href="#/" className="mark" title="Home">P</a>
-      <a href={`#/build/${agentId}`} className="bname">{name}</a>
-      {title && <span className="btitle">/ {title}</span>}
-      <span className="sp" />
-      {right}
-    </header>
+    <a href={to} className={className} title={title}
+       onClick={e => {
+         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+         e.preventDefault(); navigate(to)
+       }}>{children}</a>
   )
 }
 
-function Landing({ agentId }: { agentId: string }) {
-  const { value: agent } = useLoad(() => api.agent(agentId), [agentId])
-  const { value: sessions } = useLoad(() => api.sessions(agentId), [agentId])
+const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24"><path d={d} /></svg>
+const IRefresh = () => <Icon d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+const IOut = () => <Icon d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+const IDesk = () => <Icon d="M3 5h18v11H3zM8 20h8M12 16v4" />
+const ITablet = () => <Icon d="M3 4h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM12 17h.01" />
+const IPhone = () => <Icon d="M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" />
+const IEye = () => <Icon d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
+const IPanel = () => <Icon d="M3 5h18v14H3zM9 5v14" />
+const IUp = () => <Icon d="M12 19V5M5 12l7-7 7 7" />
+const IStop = () => <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /></svg>
+const ICheck = () => <Icon d="M5 12l5 5 9-10" />
+const ICross = () => <Icon d="M6 6l12 12M18 6L6 18" />
+
+// Example prompts that fill the box: a demo should never open on a blank field.
+const IDEAS: [string, string][] = [
+  ['Team lunch poll', 'A team lunch poll: anyone can add a restaurant and vote for one, one vote per browser, with live counts sorted highest first.'],
+  ['Expense splitter', 'An expense splitter for a group trip: add people, add who paid what, and show who owes whom to settle up.'],
+  ['Habit tracker', 'A habit tracker: add habits, tick them off each day, and show the current streak for each habit.'],
+  ['Shared reading list', 'A shared reading list: add a book with title and author, mark it read, and see who added it.'],
+]
+
+const TINTS = ['#ffe3d4', '#e4dcff', '#d7ecff', '#d8f3e3', '#fde7f3', '#fff0c9']
+const tint = (id: string) => TINTS[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % TINTS.length]
+
+// ---- dashboard ------------------------------------------------------------
+
+function Dashboard() {
+  // the product is the newest agent registered with slug "builder"
+  const { value: agents } = useLoad(() => api.agents(), [])
+  const agent = (agents ?? []).filter(a => a.metadata?.slug === 'builder' && !a.archived_at)
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0]
+  const { value: sessions } = useLoad(
+    () => agent ? api.sessions(agent.id) : Promise.resolve([]), [agent?.id])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const name = agent?.metadata?.product || agent?.name || ''
 
   const start = async () => {
-    const t = text.trim(); if (!t || busy) return
+    const t = text.trim(); if (!t || busy || !agent) return
     setBusy(true); setError(null)
     try {
-      const s = await api.createSession({ agent: agentId, title: t.slice(0, 60) })
+      const s = await api.createSession({ agent: agent.id, title: t.slice(0, 60) })
       await api.send(s.id, t)
-      go(`#/build/${agentId}/${s.id}`)
+      navigate(`/builder/${projectId(s.id)}`)
     } catch (e) {
       setError(String(e).slice(0, 200)); setBusy(false)
     }
   }
-  const recent = (sessions ?? []).filter(s => !s.archived_at)
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 8)
+  const projects = (sessions ?? []).filter(s => !s.archived_at)
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 12)
 
   return (
-    <div className="builder">
-      <Top agentId={agentId} name={name}
-           right={<a href={`#/agents/${agentId}`} className="blink">View in console</a>} />
+    <div className="builder land">
+      <header className="btop flat">
+        <a href="/" className="mark" title="Home">P</a>
+        <span className="bname">{agent?.metadata?.product ?? 'Builder'}</span>
+        <span className="sp" />
+        <a href="/#/sessions" className="btn">Console</a>
+        <a href="/" className="btn">Home</a>
+      </header>
       <div className="bland">
         <h1>What do you want to build?</h1>
         <p className="lede">{agent?.metadata?.blurb || 'Describe an app. It is built in a sandbox while you watch.'}</p>
-        <div className="composer big">
-          <textarea rows={3} value={text} autoFocus disabled={busy}
-                    placeholder="A team lunch poll where anyone can add a place and vote once"
-                    onChange={e => setText(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void start() }
-                    }} />
-          <button className="send" disabled={busy || !text.trim()} onClick={start}
-                  aria-label="Build">{busy ? '…' : '↑'}</button>
-        </div>
-        {error && <p className="err">{error}</p>}
-        {recent.length > 0 && <>
-          <h2>Your apps</h2>
-          <div className="recent">
-            {recent.map(s => (
-              <a key={s.id} href={`#/build/${agentId}/${s.id}`}>
-                <b>{s.title || s.id}</b><span>{ago(s.updated_at)}</span>
-              </a>
+        {agents && !agent ? (
+          <p className="err">Builder is not registered on this platform yet. Run apps/builder/create_agent.py.</p>
+        ) : <>
+          <div className="prompt">
+            <textarea rows={3} value={text} autoFocus disabled={busy}
+                      placeholder="Ask Builder to create a small web app that…"
+                      onChange={e => setText(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void start() }
+                      }} />
+            <div className="row">
+              <button className="go" disabled={busy || !text.trim()} onClick={start} aria-label="Send">
+                <IUp />
+              </button>
+            </div>
+          </div>
+          {error && <p className="err">{error}</p>}
+          <div className="chips">
+            {IDEAS.map(([label, prompt]) => (
+              <button key={label} className="chip" onClick={() => setText(prompt)}>{label}</button>
+            ))}
+          </div>
+        </>}
+        {projects.length > 0 && <>
+          <h2>Your projects</h2>
+          <div className="apps">
+            {projects.map(s => (
+              <L key={s.id} className="app" to={`/builder/${projectId(s.id)}`}>
+                <div className="thumb" style={{ background: tint(s.id) }}>
+                  {(s.title || '?').replace(/[^A-Za-z0-9]/g, '').charAt(0).toUpperCase() || '?'}
+                </div>
+                <div className="meta"><b>{s.title || s.id}</b><span>Edited {ago(s.updated_at)}</span></div>
+              </L>
             ))}
           </div>
         </>}
@@ -84,6 +140,8 @@ function Landing({ agentId }: { agentId: string }) {
     </div>
   )
 }
+
+// ---- editor ---------------------------------------------------------------
 
 /** One line for a tool call, in words a user reads. The console shows the raw
  *  call; this is the same event, said plainly. */
@@ -114,7 +172,11 @@ function Chat({ blocks, running }: { blocks: Block[]; running: boolean }) {
     const flush = (key: string) => {
       if (steps.length) out.push(
         <ul key={key} className="bsteps">
-          {steps.map((s, i) => <li key={i} className={s.err ? 'err' : ''}>{s.err ? '✕' : '✓'} {s.text}</li>)}
+          {steps.map((s, i) => (
+            <li key={i} className={s.err ? 'err' : ''}>
+              {s.err ? <ICross /> : <ICheck />}<span>{s.err ? `${s.text} (failed)` : s.text}</span>
+            </li>
+          ))}
         </ul>)
       steps = []
     }
@@ -127,55 +189,148 @@ function Chat({ blocks, running }: { blocks: Block[]; running: boolean }) {
     }
     flush(`${k}-end`)
   }
-  if (running) out.push(<div key="working" className="bworking">Building…</div>)
+  if (running) out.push(<div key="working" className="bworking"><i />Building…</div>)
   return <>{out}</>
 }
 
-function Build({ agentId, id }: { agentId: string; id: string }) {
+/** Click to rename, as in Lovable's top bar; Enter saves, Escape cancels. */
+function ProjectName({ id, title, onSaved }: { id: string; title: string; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(title)
+  const save = async () => {
+    setEditing(false)
+    const t = draft.trim()
+    if (t && t !== title) { await api.updateSession(id, { title: t }); onSaved() }
+  }
+  if (!editing)
+    return <button className="pname" title="Rename project"
+                   onClick={() => { setDraft(title); setEditing(true) }}>{title}</button>
+  return <input className="pname" autoFocus value={draft} onChange={e => setDraft(e.target.value)}
+                onBlur={save}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') void save()
+                  if (e.key === 'Escape') setEditing(false)
+                }} />
+}
+
+type Device = 'desktop' | 'tablet' | 'mobile'
+
+function Project({ id }: { id: string }) {
   const [nonce, bump] = useState(0)
   const refresh = useCallback(() => bump(n => n + 1), [])
   const { value: s } = useLoad(() => api.session(id), [id, nonce])
   const { value: blocks } = useLoad(() => api.transcript(id), [id, nonce])
   const { value: p } = useLoad(() => api.preview(id).catch(() => null), [id, nonce])
   const [text, setText] = useState('')
+  const [device, setDevice] = useState<Device>('desktop')
+  const [chat, setChat] = useState(() => localStorage.getItem('builder-chat') !== '0')
+  const [path, setPath] = useState('/')
+  const [reload, setReload] = useState(0)
+  const [copied, setCopied] = useState(false)
+  const scroller = useRef<HTMLDivElement>(null)
+  const wasRunning = useRef(false)
   const done = s?.status === 'terminated' || !!s?.archived_at
+  const running = s?.status === 'running'
   useSessionStream(id, refresh, done)
-  if (!s) return <Empty>Loading…</Empty>
-  const running = s.status === 'running'
+
+  const toggleChat = useCallback(() => setChat(v => {
+    localStorage.setItem('builder-chat', v ? '0' : '1'); return !v
+  }), [])
+  // Cmd/Ctrl+B hides the chat panel, as in Lovable
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleChat() }
+    }
+    addEventListener('keydown', on)
+    return () => removeEventListener('keydown', on)
+  }, [toggleChat])
+  // when a turn ends the agent may have restarted the server: reload the frame
+  useEffect(() => {
+    if (wasRunning.current && !running) setReload(n => n + 1)
+    wasRunning.current = !!running
+  }, [running])
+  // keep the newest message in view
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight })
+  }, [blocks, running])
+
+  if (!s) return <div className="builder" />
 
   const send = async () => {
     const t = text.trim(); if (!t || running) return
     setText('')
     try { await api.send(id, t); refresh() } catch { setText(t) }
   }
+  const base = p?.url ?? null
+  const src = base ? base.replace(/\/$/, '') + (path === '/' ? '' : path) : null
+  const share = async () => {
+    if (!base) return
+    await navigator.clipboard?.writeText(base)
+    setCopied(true); setTimeout(() => setCopied(false), 2000)
+  }
+  const dev = (d: Device, label: string, I: () => React.JSX.Element) => (
+    <button className={`btn icon${device === d ? ' on' : ''}`} title={label} aria-label={label}
+            onClick={() => setDevice(d)}><I /></button>
+  )
 
   return (
-    <div className="builder">
-      <Top agentId={agentId} name={s.agent_snapshot.metadata?.product || s.agent_snapshot.name}
-           title={s.title}
-           right={<>
-             {p?.url && <a href={p.url} target="_blank" rel="noreferrer" className="blink">Open app</a>}
-             <a href={`#/sessions/${id}`} className="blink">View in console</a>
-           </>} />
+    <div className={`builder${chat ? '' : ' nochat'}`}>
+      <header className="btop">
+        <div className="tl">
+          <a href="/" className="mark" title="Home">P</a>
+          <ProjectName id={id} title={s.title || 'Untitled project'} onSaved={refresh} />
+          <span className="sp" />
+          <button className={`btn icon${chat ? '' : ' on'}`} onClick={toggleChat}
+                  title={chat ? 'Hide chat panel (Ctrl+B)' : 'Show chat panel (Ctrl+B)'}
+                  aria-label={chat ? 'Hide chat panel' : 'Show chat panel'}><IPanel /></button>
+        </div>
+        <div className="tr">
+          <span className="btn tab"><IEye />Preview</span>
+          <span className="sep" />
+          {dev('desktop', 'Desktop view', IDesk)}
+          {dev('tablet', 'Tablet view', ITablet)}
+          {dev('mobile', 'Mobile view', IPhone)}
+          <form className="pathbox" onSubmit={e => {
+            e.preventDefault()
+            const v = new FormData(e.currentTarget).get('path')?.toString().trim() || '/'
+            setPath(v.startsWith('/') ? v : '/' + v)
+          }}>
+            <input name="path" key={path} defaultValue={path} placeholder="Find page or enter path"
+                   aria-label="Page path" spellCheck={false} />
+          </form>
+          <button className="btn icon" title="Refresh" aria-label="Refresh"
+                  onClick={() => setReload(n => n + 1)}><IRefresh /></button>
+          {src && <a className="btn icon" href={src} target="_blank" rel="noreferrer"
+                     title="Open in new tab" aria-label="Open in new tab"><IOut /></a>}
+          <span className="sp" />
+          <a href={`/#/sessions/${id}`} className="btn">View in console</a>
+          <button className="btn solid" onClick={share} disabled={!base}
+                  title="Copy a link anyone can open to see the app">{copied ? 'Link copied' : 'Share'}</button>
+        </div>
+      </header>
       <div className="bbody">
         <div className="bchat">
-          <div className="bscroll"><Chat blocks={blocks ?? []} running={running} /></div>
-          {done ? <div className="locked">This app's session has ended.</div> : (
-            <div className="composer">
-              <textarea rows={1} value={text} placeholder={running ? 'Building…' : 'Ask for a change'}
+          <div className="bscroll" ref={scroller}><Chat blocks={blocks ?? []} running={!!running} /></div>
+          {done ? <div className="bended">This project's session has ended.</div> : (
+            <div className="bcomposer">
+              <textarea rows={1} value={text} placeholder={running ? 'Building…' : 'Ask Builder…'}
                         onChange={e => setText(e.target.value)}
                         onKeyDown={e => {
                           if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
                         }} />
               {running
-                ? <button className="send" onClick={async () => { await api.interrupt(id); refresh() }}
-                          aria-label="Stop" title="Stop">■</button>
-                : <button className="send" disabled={!text.trim()} onClick={send} aria-label="Send">↑</button>}
+                ? <button className="go" onClick={async () => { await api.interrupt(id); refresh() }}
+                          aria-label="Stop" title="Stop"><IStop /></button>
+                : <button className="go" disabled={!text.trim()} onClick={send} aria-label="Send"><IUp /></button>}
             </div>
           )}
         </div>
         <div className="bpreview">
-          <Preview id={id} nonce={nonce} running={running} />
+          <div className={`frame ${device}`}>
+            {src
+              ? <iframe key={`${src}#${reload}`} src={src} title="Preview" />
+              : <div className="waiting">{running ? 'Starting live preview…' : 'Your app appears here once it is built.'}</div>}
+          </div>
         </div>
       </div>
     </div>

@@ -45,7 +45,7 @@ def definition(model: str) -> dict:
         "system": (HERE / "system_prompt.md").read_text(),
         "sandbox": SANDBOX,
         # the home screen's card (DESIGN.md decision 11a)
-        "metadata": {"product": "Builder",
+        "metadata": {"product": "Builder", "slug": "builder", "path": "/builder",
                      "blurb": "Describe a small web app. It's built with a real backend and "
                               "database in a sandbox while you watch, and you can keep changing it."},
         # bash is always there; restart_preview comes with the sandbox config

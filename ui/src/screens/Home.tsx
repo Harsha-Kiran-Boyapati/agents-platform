@@ -15,7 +15,6 @@ export function Home() {
     const seen = products.get(p)
     if (!seen || a.updated_at > seen.updated_at) products.set(p, a)
   }
-  const serves = (a: Agent) => a.sandbox?.lifecycle === 'session' && !!a.sandbox?.port
 
   return (
     <div className="home">
@@ -33,10 +32,10 @@ export function Home() {
       <div className="cards">
         {[...products.values()].map(a => (
           <a key={a.id} className="product"
-             href={serves(a) ? `#/build/${a.id}` : `#/agents/${a.id}`}>
+             href={a.metadata?.path || `#/agents/${a.id}`}>
             <b>{a.metadata!.product}</b>
             <span>{a.metadata!.blurb || a.description}</span>
-            <em>{serves(a) ? 'Open' : 'View agent'} &rarr;</em>
+            <em>{a.metadata?.path ? "Open" : "View agent"} &rarr;</em>
           </a>
         ))}
         <a className="product quiet" href="#/sessions">

@@ -4,7 +4,7 @@ import pathlib
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
-from starlette.responses import PlainTextResponse
+from starlette.responses import FileResponse, PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -59,6 +59,10 @@ def _unbuilt(request):
     """
     return PlainTextResponse(_NO_BUILD, status_code=503)
 
+async def _spa(request):
+    return FileResponse(_UI / "index.html", headers={"cache-control": "no-store"})
+
+
 routes = [
     # outside /v1 on purpose: signing in is what you do before you have a credential
     Route("/auth/config", signin.config, methods=["GET"]),
@@ -87,6 +91,10 @@ routes = [
     Route("/v1/keys", keys.list_, methods=["GET"]),
     Route("/v1/keys/{id}", keys.update, methods=["POST"]),
     Route("/v1/keys/{id}/revoke", keys.revoke, methods=["POST"]),
+    # Product screens live at real paths (/builder, /builder/<session>), not behind a
+    # hash: the same single-page app, so the server answers them with index.html.
+    *([Route(p, _spa, methods=["GET"]) for p in ("/builder", "/builder/{path:path}")]
+      if (_UI / "index.html").exists() else []),
     *docs_routes(_DOCS),
     Mount("/", NoCacheStatic(directory=str(_UI), html=True), name="ui")
     if (_UI / "index.html").exists() else Route("/{path:path}", _unbuilt),

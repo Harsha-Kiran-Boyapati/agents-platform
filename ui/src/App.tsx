@@ -2,6 +2,7 @@ import { type ReactElement, useEffect, useRef, useState } from 'react'
 import { Unauthorized, api } from './api'
 import { exchangeGoogleCredential, googleClientId, setToken, signOut, syncCookie } from './auth'
 import { useHash } from './hooks'
+import { usePath } from './nav'
 import { IAgents, IDocs, IPanel, IPeople, ISessions, ISignOut } from './icons'
 import { Agents } from './screens/Agents'
 import { AgentDetail } from './screens/AgentDetail'
@@ -130,6 +131,7 @@ function Gate({ onDone }: { onDone: () => void }) {
 
 export function App() {
   const hash = useHash()
+  const path = usePath()
   // "unknown" until the first call answers, so the gate never flashes in front of
   // a server that wants no token at all
   const [authed, setAuthed] = useState<boolean | null>(null)
@@ -144,10 +146,12 @@ export function App() {
   }, [authed])
   if (authed === null) return <div className="shell" />
   if (!authed) return <Gate onDone={() => setAuthed(true)} />
-  const [, section, id, sub] = hash.split('/')
-  // the home screen and the builder are product screens: no console rail
+  // product screens have real paths: /builder, /builder/<project>
+  const product = path.match(/^\/builder(?:\/([^/]+))?\/?$/)
+  if (product) return <Builder key={product[1] ?? ''} sessionId={product[1]} />
+  const [, section, id] = hash.split('/')
+  // the home screen is a product screen too: no console rail
   if (!section) return <Home />
-  if (section === 'build' && id) return <Builder key={id + (sub ?? '')} agentId={id} sessionId={sub} />
   const nav = section === 'agents' ? 'agents' : section === 'people' && admin ? 'people' : 'sessions'
   return (
     <div className="shell">
