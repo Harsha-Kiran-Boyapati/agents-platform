@@ -35,6 +35,8 @@ SITE = "docs/site"
 PAGES = [
     ("Get started", f"{SITE}/quickstart.md", "quickstart", "Quickstart",
      "Create an agent, start a session and stream its events in five minutes."),
+    ("Get started", f"{SITE}/apps.md", "apps", "Apps on the platform",
+     "Builder and the other apps built on the API, and how to build your own."),
     ("Concepts", f"{SITE}/concepts.md", "concepts", "Agents and sessions",
      "Versions, overrides, turns, stop reasons, permissions and budgets."),
     ("Concepts", f"{SITE}/events.md", "events", "Events and streaming",
@@ -275,6 +277,19 @@ article .hero p.lead { font-size:19px; line-height:1.6; color:var(--muted); max-
   box-shadow:0 8px 24px -12px rgba(79,70,229,.35); }
 .card b { display:block; color:var(--fg); font-size:15.5px; font-weight:600; margin-bottom:4px; }
 .card span { display:block; color:var(--muted); font-size:14px; line-height:1.55; }
+.feature { display:block; padding:22px 24px; border-radius:14px; color:var(--body);
+  border:1px solid var(--accent-line);
+  background:linear-gradient(135deg, var(--accent-soft), transparent 70%); }
+.feature:hover { text-decoration:none; border-color:var(--accent); }
+.feature .pill { display:inline-block; font-size:11px; font-weight:650; text-transform:uppercase;
+  letter-spacing:.07em; color:var(--accent); background:var(--bg); border:1px solid var(--accent-line);
+  padding:2px 8px; border-radius:99px; margin-bottom:10px; }
+.feature b { display:block; color:var(--fg); font-size:20px; font-weight:650;
+  letter-spacing:-.015em; margin-bottom:6px; }
+.feature span:not(.pill) { display:block; color:var(--muted); font-size:15px; line-height:1.6;
+  max-width:560px; }
+.feature em { display:block; font-style:normal; color:var(--accent); font-weight:600;
+  font-size:14px; margin-top:12px; }
 .facts { display:grid; grid-template-columns:repeat(3, minmax(0,1fr));
   border:1px solid var(--line); border-radius:12px; overflow:hidden; }
 .facts div { padding:18px 20px; border-left:1px solid var(--line); }
@@ -454,6 +469,12 @@ happens.</p>
 <div><b>Durable turns</b><span>A crashed worker resumes the turn. A tool call never runs twice.</span></div>
 <div><b>Disposable sandboxes</b><span>Files persist between turns. Machines come and go.</span></div>
 </div>
+
+<p class="label">Built on the platform</p>
+<a class="feature" href="{base}/apps/"><span class="pill">App</span><b>Builder</b>
+<span>Describe a web app in a chat and watch it get built, with a live preview, a real
+database and every version kept. One agent definition on this API.</span>
+<em>See how Builder works &rarr;</em></a>
 
 <p class="label">Concepts</p>
 <div class="cards">
