@@ -158,7 +158,7 @@ def test_the_site_is_served_without_a_token_while_the_api_still_needs_one(site, 
         assert "How the platform works" in c.get("/docs/").text
         assert c.get("/docs/architecture").history[0].status_code in (301, 307, 308)
         assert c.get("/docs/no-such-page/").status_code == 404
-        assert c.get("/v1/agents").status_code == 401
+        assert c.get("/v1/sessions").status_code == 401
 
 
 def test_a_checkout_that_never_built_the_docs_just_has_none(tmp_path):

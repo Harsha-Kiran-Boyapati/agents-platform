@@ -53,7 +53,7 @@ export function SignInForm({ onDone }: { onDone: () => void }) {
     e.preventDefault()
     setToken(value)
     try {
-      await api.agents()           // prove it before dismissing the gate
+      await api.me()               // prove it before dismissing the gate
       onDone()
     } catch (err) {
       setToken('')                 // do not leave a bad token behind

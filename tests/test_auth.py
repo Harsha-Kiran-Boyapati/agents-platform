@@ -35,7 +35,7 @@ def guarded(monkeypatch):
 
 
 def test_an_unauthenticated_request_is_401(client, guarded):
-    r = client.get("/v1/agents")
+    r = client.get("/v1/sessions")
     assert r.status_code == 401
     assert r.json()["error"] == "unauthorized"
     # so a client knows what kind of credential to present
@@ -55,7 +55,7 @@ def test_a_wrong_token_is_401(client, guarded):
 def test_a_bare_token_without_the_scheme_is_401(client, guarded):
     """`Authorization: <token>` is a common mistake and must not work by
     accident."""
-    assert client.get("/v1/agents", headers={"authorization": TOKEN}).status_code == 401
+    assert client.get("/v1/sessions", headers={"authorization": TOKEN}).status_code == 401
 
 
 def test_the_scheme_is_case_insensitive(client, guarded):
@@ -107,7 +107,7 @@ def test_the_cookie_is_accepted_because_eventsource_cannot_send_headers(client, 
 def test_a_wrong_cookie_is_401(client, guarded):
     client.cookies.set("platform_token", "wrong")
     try:
-        assert client.get("/v1/agents").status_code == 401
+        assert client.get("/v1/sessions").status_code == 401
     finally:
         client.cookies.clear()
 

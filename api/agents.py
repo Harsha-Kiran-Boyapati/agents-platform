@@ -87,9 +87,12 @@ async def create(request: Request):
 
 
 def list_(request: Request):
+    who = auth.principal(request)
+    if who.id == auth.ANON_ID:     # no credential: just the products, as the home screen shows
+        data = [agents.get(p["id"]) for p in agents.products()]
+        return J({"data": data, "next_page": None, "prev_page": None, "has_more": False})
     try:
         p = _page.params(request)
-        who = auth.principal(request)
         out = _page.run(agents.list_all, **p,
                         include_archived=request.query_params.get("include_archived") == "true",
                         owner=None if who.admin else who.id)

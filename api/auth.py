@@ -59,6 +59,12 @@ def _presented(request) -> str:
     return request.cookies.get(COOKIE, "")
 
 
+# What someone with no credential at all may read: the products' definitions, so the
+# platform can be explored before signing in. Never a write, never anything else.
+_PUBLIC_AGENTS = re.compile(r"^/v1/agents(?:/([^/]+)(?:/versions)?)?$")
+ANON_ID = "anon"
+
+
 @dataclass(frozen=True)
 class Principal:
     id: str
@@ -111,6 +117,13 @@ class BearerToken(BaseHTTPMiddleware):
             return await call_next(request)
 
         presented = _presented(request)
+        if not presented and request.method == "GET":
+            m = _PUBLIC_AGENTS.match(request.url.path)
+            if m:
+                from store import agents
+                if m.group(1) is None or agents.is_product(m.group(1)):
+                    request.state.principal = Principal(ANON_ID, False)
+                    return await call_next(request)
         # constant time, so a wrong token cannot be found a character at a time
         if presented and hmac.compare_digest(presented, token):
             who = ADMIN

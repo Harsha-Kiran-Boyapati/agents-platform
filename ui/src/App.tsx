@@ -1,6 +1,6 @@
 import { type ReactElement, useEffect, useState } from 'react'
 import { Unauthorized, api } from './api'
-import { Session } from './session'
+import { Session, useSession } from './session'
 import { signOut, syncCookie } from './auth'
 import { useHash } from './hooks'
 import { usePath } from './nav'
@@ -16,7 +16,8 @@ import { SignInDialog, SignInPage } from './screens/SignIn'
 
 /** The console's rail: 48px of icons, expandable to labels. Its nav is grouped
  *  under a product heading, and ours has exactly one group to put things in. */
-function Rail({ section, admin }: { section: string; admin: boolean }) {
+function Rail({ section, admin, authed }: { section: string; admin: boolean; authed: boolean }) {
+  const { signIn } = useSession()
   const [open, setOpen] = useState(() => localStorage.getItem('rail') === '1')
   const toggle = () => setOpen(v => { localStorage.setItem('rail', v ? '0' : '1'); return !v })
   const item = (id: string, label: string, Icon: () => ReactElement) => (
@@ -36,9 +37,9 @@ function Rail({ section, admin }: { section: string; admin: boolean }) {
       <a href="/docs/" target="_blank" rel="noopener" title={open ? undefined : 'Documentation'}>
         <IDocs /><span>Docs</span>
       </a>
-      <button className="railbtn" onClick={signOut}
-              title={open ? undefined : 'Sign out'}>
-        <ISignOut /><span>Sign out</span>
+      <button className="railbtn" onClick={authed ? signOut : signIn}
+              title={open ? undefined : authed ? 'Sign out' : 'Sign in'}>
+        <ISignOut /><span>{authed ? 'Sign out' : 'Sign in'}</span>
       </button>
       <button className="railbtn" onClick={toggle}
               title={open ? 'Collapse sidebar' : 'Expand sidebar'}>
@@ -57,7 +58,7 @@ export function App() {
   const [admin, setAdmin] = useState(false)
   useEffect(() => {
     syncCookie()                   // a cookie can expire while localStorage does not
-    api.agents().then(() => setAuthed(true))
+    api.me().then(() => setAuthed(true))
       .catch(err => setAuthed(!(err instanceof Unauthorized)))
   }, [])
   useEffect(() => {
@@ -70,14 +71,14 @@ export function App() {
   const [, section, id] = hash.split('/')
   // the home screen and the Builder landing page are open to everyone; a project,
   // and the console, are a person's own, so they ask for a sign-in
-  const open = product ? !product[1] : !section
+  const open = product ? !product[1] : !section || section === 'agents'
   if (!authed && !open) return <SignInPage onDone={() => setAuthed(true)} />
   const nav = section === 'agents' ? 'agents' : section === 'people' && admin ? 'people' : 'sessions'
   const screen = product ? <Builder key={product[1] ?? ''} sessionId={product[1]} />
     : !section ? <Home />    // a product screen too: no console rail
     : (
     <div className="shell">
-      <Rail section={nav} admin={admin} />
+      <Rail section={nav} admin={admin} authed={authed} />
       <div className="content">
         {/* the session screen owns the viewport height so only its transcript
             scrolls; every other screen scrolls the page normally */}

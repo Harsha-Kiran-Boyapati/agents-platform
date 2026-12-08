@@ -193,7 +193,7 @@ def test_a_google_account_nobody_invited_gets_nothing(client, made, google):
     assert r.status_code == 403
     assert r.json()["error"] == "not_invited" and r.json()["email"] == "stranger@example.com"
     assert "set-cookie" not in r.headers
-    assert client.get("/v1/agents").status_code == 401
+    assert client.get("/v1/sessions").status_code == 401
 
 
 def test_an_unverified_email_is_not_believed(client, made, google):
@@ -270,7 +270,7 @@ def test_a_login_expires(client, made, google):
     sign_in(client, google, "alice@example.com")
     assert client.get("/v1/agents").status_code == 200
     db.q("UPDATE logins SET expires_at = now() - interval '1 minute' WHERE key_id = %s", k["id"])
-    assert client.get("/v1/agents").status_code == 401
+    assert client.get("/v1/sessions").status_code == 401
 
 
 def test_signing_out_ends_that_login_and_clears_the_cookie(client, made, google):
@@ -530,3 +530,20 @@ def test_products_are_public_and_a_guest_can_start_a_session_on_one(client, made
     # an agent that is not a product stays private
     other = make_agent(client, made, ADMIN)
     assert client.post("/v1/sessions", json={"agent": other}).status_code == 404
+
+
+def test_without_a_credential_you_can_read_product_agents_and_nothing_else(client, made):
+    r = client.post("/v1/agents", headers=bearer(ADMIN), json={
+        "name": "Shop", "model": "anthropic/claude-sonnet-5.5", "system": "s",
+        "metadata": {"product": "TestShop2", "slug": "ts2", "path": "/ts2", "blurb": "b"}})
+    pid = r.json()["id"]
+    made["agents"].append(pid)
+    hidden = make_agent(client, made, ADMIN)
+    anon = TestClient(app)
+    assert pid in [a["id"] for a in anon.get("/v1/agents").json()["data"]]
+    assert hidden not in [a["id"] for a in anon.get("/v1/agents").json()["data"]]
+    assert anon.get(f"/v1/agents/{pid}").status_code == 200
+    assert anon.get(f"/v1/agents/{hidden}").status_code == 401        # not a product
+    assert anon.post("/v1/agents", json={"name": "x"}).status_code == 401
+    assert anon.get("/v1/sessions").status_code == 401
+    assert anon.get("/v1/keys").status_code == 401

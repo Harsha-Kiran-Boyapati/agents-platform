@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { ago, api, stamp } from '../api'
 import { go, useLoad } from '../hooks'
+import { useSession } from '../session'
 import { Chip, CopyId, Crumbs, Empty, Pill, Skeleton, Tile } from '../ui'
 
 export function AgentDetail({ id }: { id: string }) {
   const { value: a } = useLoad(() => api.agent(id), [id])
-  const { value: sessions } = useLoad(() => api.sessions(id), [id])
+  const { authed } = useSession()
+  // the public view of a product agent is its definition; sessions are a person's own
+  const { value: sessions } = useLoad(() => authed ? api.sessions(id) : Promise.resolve([]), [id, authed])
   const [raw, setRaw] = useState(false)
   if (!a) return <Empty>Loading…</Empty>
   return (
@@ -22,9 +25,9 @@ export function AgentDetail({ id }: { id: string }) {
         <div className="row">
           <button className="ghost" onClick={() => setRaw(r => !r)}>
             {raw ? 'Rendered' : 'Raw'}</button>
-          <button className="primary" onClick={async () => {
+          {authed && <button className="primary" onClick={async () => {
             const s = await api.createSession({ agent: a.id }); go(`#/sessions/${s.id}`)
-          }}>Start session</button>
+          }}>Start session</button>}
         </div>
       </div>
 
@@ -50,6 +53,7 @@ export function AgentDetail({ id }: { id: string }) {
         )}
       </div>
 
+      {authed && <>
       <h2 style={{ marginTop: 22 }}>Sessions</h2>
       <table className="tbl">
         <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Created</th></tr></thead>
@@ -67,6 +71,7 @@ export function AgentDetail({ id }: { id: string }) {
         </tbody>
       </table>
       {sessions && !sessions.length && <Empty>No sessions from this agent yet.</Empty>}
+      </>}
     </>
   )
 }

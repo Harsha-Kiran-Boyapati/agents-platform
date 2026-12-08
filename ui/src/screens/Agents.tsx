@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { type Agent, ago, api } from '../api'
 import { go, useLoad } from '../hooks'
 import { IPlus } from '../icons'
+import { useSession } from '../session'
 import { Actions, CopyId, Empty, Filter, FormDialog, Pager, Pill, Search, Skeleton } from '../ui'
 
 const PER = 25
@@ -29,6 +30,7 @@ export function NewAgent({ label = 'Create agent', onDone }:
 }
 
 export function Agents() {
+  const { authed } = useSession()
   const { value: agents, reload } = useLoad(() => api.agents(), [])
   const [q, setQ] = useState('')
   const [sort, setSort] = useState('new')
@@ -53,7 +55,7 @@ export function Agents() {
       <div className="page">
         <div><h1>Agents</h1>
           <p className="sub">A versioned definition: model, prompt, tools.</p></div>
-        <NewAgent onDone={reload} />
+        {authed && <NewAgent onDone={reload} />}
       </div>
 
       <div className="filters">
@@ -95,13 +97,13 @@ export function Agents() {
                 <td className="dim">{ago(a.created_at)}</td>
                 <td className="dim">{ago(a.updated_at)}</td>
                 <td className="acts" onClick={e => e.stopPropagation()}>
-                  <Actions label={`More actions for ${a.name}`} items={[
+                  {authed && <Actions label={`More actions for ${a.name}`} items={[
                     { label: 'Open', run: () => go(`#/agents/${a.id}`) },
                     { label: 'Copy ID', run: () => navigator.clipboard?.writeText(a.id) },
                     { label: 'Start session', run: async () => {
                         const s = await api.createSession({ agent: a.id })
                         go(`#/sessions/${s.id}`) } },
-                  ]} /></td>
+                  ]} />}</td>
               </tr>
             ))}
         </tbody>
@@ -111,7 +113,7 @@ export function Agents() {
                total={all.length} shown={rows.length} />}
       {agents && !all.length && (
         q ? <Empty>No agent matches “{q}”.</Empty>
-          : <Empty action={<NewAgent onDone={reload} />}>
+          : <Empty action={authed ? <NewAgent onDone={reload} /> : undefined}>
               No agents yet. An agent is the definition a session runs.</Empty>)}
     </>
   )
