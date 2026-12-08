@@ -139,5 +139,26 @@ async def delete(request: Request):
     return J({"id": sid, "deleted": True})
 
 
+def preview(request: Request):
+    """Where a `session`-lifecycle agent's app answers (ADR-0015).
+
+    A URL, never the sandbox id on its own -- though the E2B form embeds it, so
+    a consumer that parses the host could learn it. Hiding it is what a proxy of
+    ours would do; until then the URL is the preview.
+    """
+    s = sessions.get(request.path_params["id"])
+    if s is None:
+        return J({"error": "not found"}, status_code=404)
+    cfg = (s.get("agent_snapshot") or {}).get("sandbox") or {}
+    if cfg.get("lifecycle") != "session" or not cfg.get("port"):
+        return J({"error": "this session's agent serves nothing"}, status_code=404)
+    if not s.get("sandbox_instance"):
+        return J({"url": None, "port": cfg["port"],
+                  "reason": "nothing built yet: the box starts with the first tool call"})
+    import sandbox   # the box's address is the backend's to compute
+    return J({"url": sandbox.backend().expose(s["sandbox_instance"], cfg["port"]),
+              "port": cfg["port"]})
+
+
 def threads(request: Request):
     return J({"data": sessions.threads(request.path_params["id"])})

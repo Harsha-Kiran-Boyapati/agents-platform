@@ -7,8 +7,11 @@ export type Ev = {
 export type Agent = {
   id: string; name: string; version: number; model: { id: string };
   system: string | null; tools: unknown[]; created_at: string; updated_at: string;
+  sandbox?: { lifecycle?: 'turn' | 'session'; port?: number; start?: string };
   // the backend grew these; the list shows status, the rest are read where useful
   archived_at?: string | null; description?: string | null; current_version?: number;
+  /** `product`, `blurb`: an agent with these gets a card on the home screen */
+  metadata?: Record<string, string>;
 };
 export type Session = {
   id: string; title: string | null; status: 'idle' | 'running' | 'terminated';
@@ -96,6 +99,10 @@ export const api = {
   threads: (id: string) =>
     req<{ data: { id: string; agent_name: string; parent_thread_id: string | null
                   status: string }[] }>(`/sessions/${id}/threads`).then(x => x.data),
+  /** Where a `session`-lifecycle agent's dev server answers (ADR-0015). 404
+   *  for agents that serve nothing; `url` is null until the first box starts. */
+  preview: (id: string) =>
+    req<{ url: string | null; port: number; reason?: string }>(`/sessions/${id}/preview`),
   archive: (id: string) => req<Session>(`/sessions/${id}/archive`, {}),
   remove: (id: string) => req<{ deleted: boolean }>(`/sessions/${id}`, undefined, 'DELETE'),
   /** The worker stops applying input when it reaches this, so it is just an

@@ -299,7 +299,7 @@ def call_model(i: CallModelInput) -> ModelCallResult:
     msgs = _messages(agent, events)
     try:
         with heartbeating():
-            reply = client.call(msgs, registry_for("").definitions(),
+            reply = client.call(msgs, registry_for("", agent).definitions(),
                                 model=agent["model"]["id"],
                                 max_tokens=_max_tokens(agent))
     except client.ContextOverflow as e:
@@ -405,8 +405,29 @@ def start_sandbox(i: TurnInput) -> str:
     the id it returns -- a Temporal retry of this activity would create a second
     box, which is why the workflow calls it once and passes the result down.
     """
-    s = sessions.get(i.session_id)
-    return sandbox.backend().start((s or {}).get("fs_snapshot"))
+    s = sessions.get(i.session_id) or {}
+    cfg = _sandbox_cfg(s)
+    if cfg.get("lifecycle") != "session":
+        return sandbox.backend().start(s.get("fs_snapshot"), template=cfg.get("template"))
+
+    # ADR-0015: reconnect to the box this session kept, which resumes it if it
+    # paused. Only when it is gone, start fresh from the files and serve them.
+    b = sandbox.backend()
+    kept = s.get("sandbox_instance")
+    if kept and b.resume(kept):
+        return kept
+    instance = b.start(s.get("fs_snapshot"), keep=True, template=cfg.get("template"))
+    sessions.set_instance(i.session_id, instance)
+    if cfg.get("start"):
+        # A fresh box has the files and no running server. Never waits, and a
+        # failure here is not the turn's: the agent can restart it with a tool.
+        b.background(instance, cfg["start"])
+    return instance
+
+
+def _sandbox_cfg(s: dict) -> dict:
+    """The agent's sandbox config, frozen into the session at creation."""
+    return ((s or {}).get("agent_snapshot") or {}).get("sandbox") or {}
 
 
 def close_sandbox(i: "CloseSandboxInput") -> str | None:
@@ -414,8 +435,15 @@ def close_sandbox(i: "CloseSandboxInput") -> str | None:
 
     The previous handle is discarded only after the new one is stored, so a
     crash in between leaks a snapshot rather than losing a session's files.
+
+    A `session`-lifecycle agent keeps the machine (ADR-0015): the files are
+    still snapshotted, and the box is left to idle and pause on its own.
     """
-    handle = sandbox.backend().close(i.instance)
+    cfg = _sandbox_cfg(sessions.get(i.session_id) or {})
+    if cfg.get("lifecycle") == "session":
+        handle = sandbox.backend().keep(i.instance, cfg.get("idle_seconds"))
+    else:
+        handle = sandbox.backend().close(i.instance)
     if handle is None:
         # keep what we had -- but say so: this was the silent revert of #24
         _logger.warning("sandbox snapshot failed for session %s; keeping its "
@@ -457,7 +485,8 @@ def run_tool(i: RunToolInput) -> ToolOutcome:
         if answer.get("result") != "approve":
             return _refuse(i, p, answer.get("deny_message") or "denied by the user")
     with heartbeating():
-        res = registry_for(i.instance).run(p["name"], p.get("input") or {})
+        res = registry_for(i.instance, (s or {}).get("agent_snapshot")).run(
+            p["name"], p.get("input") or {})
     # one chokepoint, so every tool is bounded rather than each tool bounding
     # itself -- and it happens before the append, which is the whole point
     text, original = tools_mod.cap(res.text)

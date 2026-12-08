@@ -42,6 +42,36 @@ function Composer({ id, locked, onSent }: {
   )
 }
 
+/** The app a `session`-lifecycle agent serves (ADR-0015). Vite's hot reload
+ *  updates the frame while the agent edits; the frame is also reloaded when a
+ *  turn ends, in case the agent restarted the server. */
+export function Preview({ id, nonce, running, toInspector }: {
+  id: string; nonce: number; running: boolean; toInspector?: () => void
+}) {
+  const { value: p } = useLoad(() => api.preview(id), [id, nonce])
+  const [reload, setReload] = useState(0)
+  const [was, setWas] = useState(running)
+  if (was !== running) { setWas(running); if (!running) setReload(n => n + 1) }
+  return (
+    <div className="side" style={{ display: 'flex', flexDirection: 'column', minHeight: 520 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+        <strong>Preview</strong>
+        {p?.url && <a className="mono" href={p.url} target="_blank" rel="noreferrer"
+                      style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                               fontSize: 12 }}>{p.url}</a>}
+        <span className="sp" style={{ flex: 1 }} />
+        {p?.url && <button className="ghost" onClick={() => setReload(n => n + 1)}>Reload</button>}
+        {toInspector && <button className="ghost" onClick={toInspector}>Inspector</button>}
+      </div>
+      {p?.url
+        ? <iframe key={`${p.url}#${reload}`} src={p.url} title="App preview"
+                  style={{ flex: 1, width: '100%', border: '1px solid var(--line, #ddd)',
+                           borderRadius: 8, background: '#fff' }} />
+        : <Empty>{running ? 'Starting the sandbox…' : 'Nothing to preview yet. Describe an app to build.'}</Empty>}
+    </div>
+  )
+}
+
 export function SessionDetail({ id }: { id: string }) {
   const [nonce, bump] = useState(0) as unknown as [number, (n: (x: number) => number) => void]
   const refresh = useCallback(() => bump(n => n + 1), [])
@@ -51,12 +81,13 @@ export function SessionDetail({ id }: { id: string }) {
   const [tab, setTab] = useState('session')
   const [picked, setPicked] = useState<string | null>(null)
   const [shut, setShut] = useState(() => localStorage.getItem('side-shut') === '1')
-  const side = useResizable('side-w', 360, 260, 720)
+  const side = useResizable('side-w', 360, 260, 1200)
+  const [inspect, setInspect] = useState(false)
 
   useSessionStream(id, refresh, s?.status === 'terminated' || !!s?.archived_at)
 
   if (!s) return <Empty>Loading…</Empty>
-  const pick = (evId: string) => { setTab('events'); setPicked(evId) }
+  const pick = (evId: string) => { setTab('events'); setPicked(evId); setInspect(true) }
   const setSide = (open: boolean) => {
     setShut(!open)
     try { localStorage.setItem('side-shut', open ? '0' : '1') } catch { /* private mode */ }
@@ -66,6 +97,7 @@ export function SessionDetail({ id }: { id: string }) {
   for (const e of (events ?? []) as Ev[])
     if (e.processed_at) at[e.id] = new Date(e.processed_at).getTime()
   const inTok = s.usage.input_tokens ?? 0, outTok = s.usage.output_tokens ?? 0
+  const serves = s.agent_snapshot.sandbox?.lifecycle === 'session' && !!s.agent_snapshot.sandbox?.port
 
   return (
     <>
@@ -126,9 +158,17 @@ export function SessionDetail({ id }: { id: string }) {
                role="separator" aria-orientation="vertical"
                aria-label="Resize inspector" title="Drag to resize · double-click to reset" />
         )}
-        {!shut && (
-          <Inspector s={s} tab={tab} setTab={setTab} picked={picked} events={events}
-                     onPick={setPicked} nonce={nonce} close={() => setSide(false)} />
+        {!shut && serves && !inspect && (
+          <Preview id={id} nonce={nonce} running={s.status === 'running'}
+                   toInspector={() => setInspect(true)} />
+        )}
+        {!shut && (!serves || inspect) && (
+          <div>
+            {serves && <button className="ghost" style={{ marginBottom: 8 }}
+                               onClick={() => setInspect(false)}>← Preview</button>}
+            <Inspector s={s} tab={tab} setTab={setTab} picked={picked} events={events}
+                       onPick={setPicked} nonce={nonce} close={() => setSide(false)} />
+          </div>
         )}
       </div>
     </>

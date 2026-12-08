@@ -87,7 +87,7 @@ def test_a_slow_tool_keeps_its_activity_alive(fast, session, monkeypatch):
         def run(self, name, args):
             time.sleep(0.25)
             return ToolResult("done", False)
-    monkeypatch.setattr(act, "registry_for", lambda instance: SlowRegistry())
+    monkeypatch.setattr(act, "registry_for", lambda instance, agent=None: SlowRegistry())
 
     _, beats = run(act.run_tool, RunToolInput(s["id"], tid, use["id"], "inst"))
     assert len(beats) >= 3, "run_tool blocked silently: Temporal would have killed it at 30s"

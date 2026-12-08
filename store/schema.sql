@@ -136,3 +136,10 @@ ALTER TABLE agents   ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT 'admin
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT 'admin';
 CREATE INDEX IF NOT EXISTS agents_owner_idx   ON agents (owner);
 CREATE INDEX IF NOT EXISTS sessions_owner_idx ON sessions (owner, created_at);
+
+-- ADR-0015: the sandbox lifecycle is chosen per agent. '{}' means the `turn`
+-- lifecycle, which is what every agent before this had.
+ALTER TABLE agent_versions ADD COLUMN IF NOT EXISTS sandbox JSONB NOT NULL DEFAULT '{}';
+-- The box a `session`-lifecycle agent keeps between turns. A cache of
+-- fs_snapshot, never the state itself: NULL or a dead id means start fresh.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS sandbox_instance TEXT;

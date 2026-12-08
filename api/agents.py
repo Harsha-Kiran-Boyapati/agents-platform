@@ -28,6 +28,43 @@ def _bad_permissions(permissions) -> str | None:
     return None
 
 
+def _bad_sandbox(cfg) -> str | None:
+    """ADR-0015. Absent or `{}` is the `turn` lifecycle every agent had before.
+
+    `start` is the command that serves what the agent built; the platform runs
+    it in the background whenever it starts a box for the session, so a fresh
+    box serves the last turn's files without the agent doing anything.
+
+    `template` is the image a session's first box starts from (an E2B template
+    name; the local backend ignores it). Later boxes start from the session's
+    snapshot, which already holds whatever the template put there.
+    """
+    if cfg is None or cfg == {}:
+        return None
+    if not isinstance(cfg, dict):
+        return "sandbox must be an object"
+    unknown = set(cfg) - {"lifecycle", "port", "start", "idle_seconds", "template"}
+    if unknown:
+        return f"sandbox: unknown field(s) {sorted(unknown)}"
+    if cfg.get("lifecycle", "turn") not in ("turn", "session"):
+        return 'sandbox.lifecycle must be "turn" or "session"'
+    if "port" in cfg and (not isinstance(cfg["port"], int) or isinstance(cfg["port"], bool)
+                          or not 1 <= cfg["port"] <= 65535):
+        return "sandbox.port must be an integer port"
+    if "start" in cfg and not isinstance(cfg["start"], str):
+        return "sandbox.start must be a command string"
+    if "template" in cfg and (not isinstance(cfg["template"], str) or not cfg["template"].strip()):
+        return "sandbox.template must be a template name"
+    if "idle_seconds" in cfg and (not isinstance(cfg["idle_seconds"], int)
+                                  or isinstance(cfg["idle_seconds"], bool)
+                                  or cfg["idle_seconds"] < 60):
+        return "sandbox.idle_seconds must be an integer of at least 60"
+    if cfg.get("lifecycle") != "session" and ("port" in cfg or "start" in cfg):
+        return 'sandbox.port and sandbox.start need lifecycle "session": a box that ' \
+               'dies every turn has nothing to serve'
+    return None
+
+
 def _bad_metadata(md) -> bool:
     return any(not isinstance(v, str) for v in (md or {}).values())
 
@@ -39,12 +76,12 @@ async def create(request: Request):
     md = b.get("metadata") or {}
     if _bad_metadata(md):
         return J({"error": "metadata values must be strings"}, status_code=400)
-    bad = _bad_permissions(b.get("permissions"))
+    bad = _bad_permissions(b.get("permissions")) or _bad_sandbox(b.get("sandbox"))
     if bad:
         return J({"error": bad}, status_code=400)
     a = agents.create(name=b["name"], model=b.get("model"), system=b.get("system"),
                       description=b.get("description"), tools=b.get("tools"), metadata=md,
-                      permissions=b.get("permissions"),
+                      permissions=b.get("permissions"), sandbox=b.get("sandbox"),
                       owner=auth.principal(request).id)
     return J(a, status_code=201)
 
@@ -85,11 +122,11 @@ async def update(request: Request):
         return J({"error": "metadata values must be strings"}, status_code=400)
     if "version" in b and not isinstance(b["version"], int):
         return J({"error": "version must be an integer"}, status_code=400)
-    bad = _bad_permissions(b.get("permissions"))
+    bad = _bad_permissions(b.get("permissions")) or _bad_sandbox(b.get("sandbox"))
     if bad:
         return J({"error": bad}, status_code=400)
     fields = {k: b[k] for k in ("model", "system", "description", "tools", "metadata",
-                                "permissions") if k in b}
+                                "permissions", "sandbox") if k in b}
     try:
         a = agents.update(request.path_params["id"], version=b.get("version"),
                           name=b.get("name"), **fields)

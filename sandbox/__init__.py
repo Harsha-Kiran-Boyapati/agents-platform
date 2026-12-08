@@ -66,6 +66,25 @@ class Sandbox(Protocol):
 
 REQUIRED = ("start", "execute", "close", "discard")
 
+# The `session` lifecycle (ADR-0015): an agent that serves what it built keeps
+# its instance between turns instead of closing it. These are the extra verbs
+# that lifecycle needs; `turn` agents never call them.
+#
+#   start(handle, keep=True) -> instance   a box that pauses when idle and wakes
+#                                          on a request to its URL
+#   start(handle, template=name)           any lifecycle: what a box with no
+#                                          snapshot starts from (agent config)
+#   keep(instance, idle_seconds) -> handle snapshot the files, leave the box up
+#   resume(instance) -> bool               reconnect; False if it is gone
+#   background(instance, command)          start a process that outlives the
+#                                          call (a dev server); never waits
+#   expose(instance, port) -> url          where that process answers
+#   kill(instance)                         stop paying for the box
+#
+# The handle stays the durable state for both lifecycles: a kept instance is a
+# cache of it, and losing one means starting fresh from the handle.
+KEEPING = ("keep", "resume", "background", "expose", "kill")
+
 ENV_VAR = "PLATFORM_SANDBOX"
 DEFAULT = "local"
 HOSTS_VAR = "PLATFORM_SANDBOX_HOSTS"

@@ -118,7 +118,10 @@ def _profile(instance: str) -> pathlib.Path:
     return path
 
 
-def start(handle: str | None) -> str:
+def start(handle: str | None, keep: bool = False, template: str | None = None) -> str:
+    # `keep` changes nothing here: a directory is already as persistent as a
+    # kept box, which is the asymmetry ADR-0010 warns about. `template` names
+    # an E2B image and has no local meaning: a fresh box is an empty directory.
     instance = uuid.uuid4().hex[:16]
     d = LIVE / instance
     d.parent.mkdir(parents=True, exist_ok=True)
@@ -173,3 +176,57 @@ def _forget_profile(instance: str) -> None:
     """The rules and the scratch die with the instance they belonged to."""
     (PROFILES / f"{instance}.json").unlink(missing_ok=True)
     shutil.rmtree(RUN / instance, ignore_errors=True)
+
+
+# ---- the `session` lifecycle (ADR-0015) ------------------------------------
+# A development stand-in, like the rest of this backend. A background process
+# runs on the host under the same confinement as a command, and listens on a
+# host port, so two local sessions asking for the same port collide.
+
+def keep(instance: str, idle_seconds: int | None = None) -> str | None:
+    """Copy the files to a new handle and leave the instance where it is."""
+    src = LIVE / instance
+    if not src.is_dir():
+        return None
+    handle = uuid.uuid4().hex[:16]
+    STATE.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src, STATE / handle, symlinks=True)   # links as links, see close()
+    return handle
+
+
+def resume(instance: str) -> bool:
+    return bool(instance) and (LIVE / instance).is_dir()
+
+
+def background(instance: str, command: str) -> tuple[str, bool]:
+    cwd = LIVE / instance if instance else None
+    if cwd is None or not cwd.is_dir():
+        return (f"sandbox error: instance {instance!r} is not running", True)
+    srt = _srt()
+    argv = [srt, "-s", str(_profile(instance)), "-c", command] if srt else command
+    p = subprocess.Popen(argv, shell=srt is None, cwd=cwd, env=_env(cwd),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    with open(_run_dir(instance) / "pids", "a") as f:
+        f.write(f"{p.pid}\n")
+    return (f"started (pid {p.pid})", False)
+
+
+def expose(instance: str, port: int) -> str:
+    return f"http://localhost:{port}"
+
+
+def kill(instance: str) -> None:
+    """Stop the instance's background processes, then remove it."""
+    if not instance:
+        return
+    import signal
+    pids = _run_dir(instance) / "pids"
+    if pids.exists():
+        for line in pids.read_text().split():
+            try:
+                os.killpg(int(line), signal.SIGTERM)
+            except (ProcessLookupError, PermissionError, ValueError):
+                pass
+    shutil.rmtree(LIVE / instance, ignore_errors=True)
+    _forget_profile(instance)

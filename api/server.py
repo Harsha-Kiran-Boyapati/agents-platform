@@ -78,6 +78,7 @@ routes = [
     Route("/v1/sessions/{id}/archive", sessions.archive, methods=["POST"]),
     Route("/v1/sessions/{id}", sessions.delete, methods=["DELETE"]),
     Route("/v1/sessions/{id}/threads", sessions.threads, methods=["GET"]),
+    Route("/v1/sessions/{id}/preview", sessions.preview, methods=["GET"]),
     Route("/v1/sessions/{id}/events", events.send, methods=["POST"]),
     Route("/v1/sessions/{id}/events", events.list_, methods=["GET"]),
     Route("/v1/sessions/{id}/events/stream", events.stream, methods=["GET"]),

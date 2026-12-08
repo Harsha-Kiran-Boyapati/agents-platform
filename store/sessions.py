@@ -136,6 +136,13 @@ def set_snapshot(session_id: str, handle: str | None) -> str | None:
     return (row or {}).get("prior")
 
 
+def set_instance(session_id: str, instance: str | None) -> None:
+    """The box a `session`-lifecycle agent keeps between turns (ADR-0015). A
+    cache of `fs_snapshot`: losing it loses nothing but a running process."""
+    db.one("""UPDATE sessions SET sandbox_instance = %s, updated_at = now()
+              WHERE id = %s RETURNING id""", instance, session_id)
+
+
 def set_budget(session_id: str, budget: dict | None) -> dict | None:
     """Idle only, as the reference requires -- raising a ceiling mid-turn would
     change the answer to a question the running turn has already asked."""
@@ -166,7 +173,8 @@ def delete(session_id: str) -> bool:
     it is reversible, and destroying a filesystem in response to an undo-able
     action is not.
     """
-    row = db.one("SELECT fs_snapshot, owner, status FROM sessions WHERE id = %s", session_id)
+    row = db.one("SELECT fs_snapshot, sandbox_instance, owner, status FROM sessions "
+                 "WHERE id = %s", session_id)
     if row and row["status"] != "running":
         # before the delete, which takes the events the sum is read from with it:
         # a person must not be able to hand their spending back by deleting it
@@ -174,6 +182,10 @@ def delete(session_id: str) -> bool:
         keys.fold_deleted(row["owner"], session_id)
     gone = db.one("""DELETE FROM sessions WHERE id = %s AND status <> 'running'
                      RETURNING id""", session_id) is not None
+    if gone and row and row["sandbox_instance"]:
+        # a kept box costs money until it is killed (ADR-0015, decision 8)
+        import sandbox
+        sandbox.backend().kill(row["sandbox_instance"])
     if gone and row and row["fs_snapshot"]:
         import sandbox
         sandbox.backend().discard(row["fs_snapshot"])

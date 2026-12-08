@@ -5,6 +5,8 @@ import { useHash } from './hooks'
 import { IAgents, IDocs, IPanel, IPeople, ISessions, ISignOut } from './icons'
 import { Agents } from './screens/Agents'
 import { AgentDetail } from './screens/AgentDetail'
+import { Builder } from './screens/Builder'
+import { Home } from './screens/Home'
 import { People } from './screens/People'
 import { Sessions } from './screens/Sessions'
 import { SessionDetail } from './screens/SessionDetail'
@@ -21,7 +23,7 @@ function Rail({ section, admin }: { section: string; admin: boolean }) {
   )
   return (
     <nav className={`rail${open ? ' open' : ''}`}>
-      <div className="mark">P</div>
+      <a href="#/" className="mark" title="Home">P</a>
       <div className="group">Managed agents</div>
       {item('agents', 'Agents', IAgents)}
       {item('sessions', 'Sessions', ISessions)}
@@ -142,7 +144,10 @@ export function App() {
   }, [authed])
   if (authed === null) return <div className="shell" />
   if (!authed) return <Gate onDone={() => setAuthed(true)} />
-  const [, section, id] = hash.split('/')
+  const [, section, id, sub] = hash.split('/')
+  // the home screen and the builder are product screens: no console rail
+  if (!section) return <Home />
+  if (section === 'build' && id) return <Builder key={id + (sub ?? '')} agentId={id} sessionId={sub} />
   const nav = section === 'agents' ? 'agents' : section === 'people' && admin ? 'people' : 'sessions'
   return (
     <div className="shell">

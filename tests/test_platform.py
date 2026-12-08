@@ -1144,7 +1144,7 @@ def test_a_tool_that_never_completed_is_answered_and_the_turn_finishes(agent, mo
             raise RuntimeError("worker died mid-command")
 
     monkeypatch.setattr("harness.activities.registry_for",
-                        lambda s: Registry([Exploding()]))
+                        lambda s, agent=None: Registry([Exploding()]))
     replies = iter([Reply(tool_calls=[{"call_id": "c1", "name": "bash",
                                        "input": {"command": "echo x"}}]),
                     Reply(text="the tool failed, stopping",
