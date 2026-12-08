@@ -18,7 +18,7 @@
 /* ---- top bar -------------------------------------------------------------
    Lovable's editor puts the project on the left, above the chat, and the
    preview controls on the right, above the preview. Same grid as the body. */
-.btop { display: grid; grid-template-columns: minmax(340px, var(--chatw)) minmax(0, 1fr);
+.btop { display: grid; grid-template-columns: var(--chatw) minmax(0, 1fr);
   align-items: center; height: 52px; flex: none; }
 .btop.flat { display: flex; padding: 0 14px; gap: 10px; }
 .btop .tl { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; min-width: 0; }
@@ -87,7 +87,7 @@ input.pname { background: var(--card); border-color: #cfc9bf; outline: 0; width:
 .app .meta span { color: var(--ink-3); font-size: 12.5px; }
 
 /* ---- workspace ---------------------------------------------------------- */
-.bbody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(340px, var(--chatw)) minmax(0, 1fr); }
+.bbody { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--chatw) minmax(0, 1fr); }
 .bchat { display: flex; flex-direction: column; min-height: 0; padding: 0 12px 14px 14px; }
 .bscroll { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 8px 2px 14px; }
 .bmsg { line-height: 1.6; color: var(--ink); }
@@ -137,11 +137,15 @@ input.pname { background: var(--card); border-color: #cfc9bf; outline: 0; width:
 
 /* the preview closed: the chat takes the width, centred, and the bar keeps only
    the button to bring it back and Share */
-.btop .btn.tab { gap: 6px; }
-.btop .btn.tab .x { display: grid; place-items: center; width: 20px; height: 20px; margin-left: 4px; padding: 0;
-  border: 0; border-radius: 6px; background: none; color: var(--ink-3); cursor: pointer; }
-.btop .btn.tab .x:hover { background: var(--line); color: var(--ink); }
-.btop .btn.tab .x svg { width: 12px; height: 12px; }
 .builder.nopreview .btop, .builder.nopreview .bbody { grid-template-columns: minmax(340px, 1fr) auto; }
 .builder.nopreview .bbody { grid-template-columns: minmax(0, 1fr); }
 .builder.nopreview .bchat { width: 100%; max-width: 760px; margin: 0 auto; }
+
+/* the draggable line between chat and preview: it sits on the column boundary */
+.builder { position: relative; }
+.bsplit { position: absolute; top: 52px; bottom: 0; left: calc(var(--chatw) - 5px); width: 10px; z-index: 5;
+  cursor: col-resize; touch-action: none; }
+.bsplit::before { content: ''; position: absolute; top: 0; bottom: 14px; left: 4px; width: 2px; border-radius: 2px;
+  background: transparent; transition: background .12s; }
+.bsplit:hover::before { background: #cfc9bf; }
+.bsplit:active::before { background: var(--ink-3); }

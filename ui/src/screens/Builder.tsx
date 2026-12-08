@@ -47,6 +47,7 @@ const ITablet = () => <Icon d="M3 4h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H3a1 1 0 0 
 const IPhone = () => <Icon d="M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" />
 const IEye = () => <Icon d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
 const IPanel = () => <Icon d="M3 5h18v14H3zM9 5v14" />
+const IPanelR = () => <Icon d="M3 5h18v14H3zM15 5v14" />
 const IUp = () => <Icon d="M12 19V5M5 12l7-7 7 7" />
 const IStop = () => <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /></svg>
 const ICheck = () => <Icon d="M5 12l5 5 9-10" />
@@ -230,13 +231,9 @@ function Project({ id }: { id: string }) {
   const [text, setText] = useState('')
   const [device, setDevice] = useState<Device>('desktop')
   const [chat, setChat] = useState(() => localStorage.getItem('builder-chat') !== '0')
-  // the preview can be closed too, leaving the chat the whole width; one of the two stays open
+  // either panel can be hidden, the other takes the width; never both
   const [pv, setPv] = useState(() => localStorage.getItem('builder-preview') !== '0')
-  const togglePreview = () => {
-    const next = !pv
-    localStorage.setItem('builder-preview', next ? '1' : '0'); setPv(next)
-    if (!next) { localStorage.setItem('builder-chat', '1'); setChat(true) }
-  }
+  const [chatW, setChatW] = useState(() => Number(localStorage.getItem('builder-chatw')) || 400)
   const [path, setPath] = useState('/')
   const [reload, setReload] = useState(0)
   const [copied, setCopied] = useState(false)
@@ -246,9 +243,34 @@ function Project({ id }: { id: string }) {
   const running = s?.status === 'running'
   useSessionStream(id, refresh, done)
 
-  const toggleChat = useCallback(() => setChat(v => {
-    localStorage.setItem('builder-chat', v ? '0' : '1'); return !v
-  }), [])
+  const keep = (k: string, on: boolean) => localStorage.setItem(k, on ? '1' : '0')
+  const toggleChat = useCallback(() => {
+    const next = !chat
+    keep('builder-chat', next); setChat(next)
+    if (!next && !pv) { keep('builder-preview', true); setPv(true) }
+  }, [chat, pv])
+  const togglePreview = () => {
+    const next = !pv
+    keep('builder-preview', next); setPv(next)
+    if (!next && !chat) { keep('builder-chat', true); setChat(true) }
+  }
+  // dragging the line between the two resizes the chat
+  const split = (e: React.PointerEvent) => {
+    e.preventDefault()
+    const el = e.currentTarget as HTMLElement
+    el.setPointerCapture(e.pointerId)
+    let w = chatW
+    const move = (ev: PointerEvent) => {
+      w = Math.round(Math.min(window.innerWidth - 360, Math.max(300, ev.clientX)))
+      setChatW(w)
+    }
+    const up = () => {
+      el.releasePointerCapture(e.pointerId)
+      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up)
+      localStorage.setItem('builder-chatw', String(w))
+    }
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up)
+  }
   // Cmd/Ctrl+B hides the chat panel, as in Lovable
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -287,7 +309,8 @@ function Project({ id }: { id: string }) {
   )
 
   return (
-    <div className={`builder${chat ? '' : ' nochat'}${pv ? '' : ' nopreview'}`}>
+    <div className={`builder${chat ? '' : ' nochat'}${pv ? '' : ' nopreview'}`}
+         style={{ '--chatw': `${chatW}px` } as React.CSSProperties}>
       <header className="btop">
         <div className="tl">
           <a href="/" className="mark" title="Home">P</a>
@@ -296,17 +319,13 @@ function Project({ id }: { id: string }) {
           <button className={`btn icon${chat ? '' : ' on'}`} onClick={toggleChat}
                   title={chat ? 'Hide chat panel (Ctrl+B)' : 'Show chat panel (Ctrl+B)'}
                   aria-label={chat ? 'Hide chat panel' : 'Show chat panel'}><IPanel /></button>
+          <button className={`btn icon${pv ? '' : ' on'}`} onClick={togglePreview}
+                  title={pv ? 'Hide preview' : 'Show preview'}
+                  aria-label={pv ? 'Hide preview' : 'Show preview'}><IPanelR /></button>
         </div>
         <div className="tr">
-          {pv
-            ? <span className="btn tab">
-                <IEye />Preview
-                <button className="x" onClick={togglePreview} title="Close preview"
-                        aria-label="Close preview"><ICross /></button>
-              </span>
-            : <button className="btn" onClick={togglePreview} title="Show preview"
-                      aria-label="Show preview"><IEye />Preview</button>}
           {pv && <>
+          <span className="btn tab"><IEye />Preview</span>
           <span className="sep" />
           {dev('desktop', 'Desktop view', IDesk)}
           {dev('tablet', 'Tablet view', ITablet)}
@@ -330,6 +349,9 @@ function Project({ id }: { id: string }) {
                   title="Copy a link anyone can open to see the app">{copied ? 'Link copied' : 'Share'}</button>
         </div>
       </header>
+      {chat && pv && <div className="bsplit" onPointerDown={split} onDoubleClick={() => { setChatW(400); localStorage.setItem('builder-chatw', '400') }}
+                          role="separator" aria-orientation="vertical" aria-label="Resize chat"
+                          title="Drag to resize, double-click to reset" />}
       <div className="bbody">
         <div className="bchat">
           <div className="bscroll" ref={scroller}><Chat blocks={blocks ?? []} running={!!running} /></div>
