@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type Block, type Checkpoint, ago, api } from '../api'
 import { useLoad, useSessionStream } from '../hooks'
 import { navigate } from '../nav'
+import { highlight } from '../highlight'
 import { type TarFile, untar } from '../untar'
 import { Prose } from '../prose'
 import { useSession } from '../session'
@@ -196,18 +197,74 @@ function History({ id, canEdit, running, onRestored, onClose }: {
 
 // ---- code -----------------------------------------------------------------
 
-/** The project's files as of the last finished turn: a file list and a read-only
- *  viewer. It asks the platform for the session's files and unpacks them here. */
-/** A path as folder + name, so a long folder is what gets cut, never the file's name. */
-const split = (path: string) => {
-  const i = path.lastIndexOf('/') + 1
-  return <>{i > 0 && <span className="fdir">{path.slice(0, i)}</span>}<span className="fbase">{path.slice(i)}</span></>
+type Dir = { name: string; path: string; dirs: Dir[]; files: TarFile[] }
+
+/** Paths into folders: folders first, then files, each alphabetical. */
+function tree(files: TarFile[]): Dir {
+  const root: Dir = { name: '', path: '', dirs: [], files: [] }
+  for (const f of files) {
+    let d = root
+    for (const part of f.path.split('/').slice(0, -1)) {
+      let n = d.dirs.find(x => x.name === part)
+      if (!n) d.dirs.push(n = { name: part, path: d.path ? `${d.path}/${part}` : part, dirs: [], files: [] })
+      d = n
+    }
+    d.files.push(f)
+  }
+  const sort = (d: Dir) => {
+    d.dirs.sort((x, y) => x.name.localeCompare(y.name))
+    d.files.sort((x, y) => base(x.path).localeCompare(base(y.path)))
+    d.dirs.forEach(sort)
+  }
+  sort(root)
+  return root
 }
 
+const base = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
+const IChevR = () => <Icon d="M9 6l6 6-6 6" />
+const IFolder = () => <Icon d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
+const IFile = () => <Icon d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5" />
+
+// a small coloured mark per file type, the way editors tell files apart at a glance
+const KINDS: Record<string, [string, string]> = {
+  ts: ['TS', '#3178c6'], tsx: ['TS', '#0e7490'], js: ['JS', '#b58900'], jsx: ['JS', '#0e7490'],
+  mjs: ['JS', '#b58900'], cjs: ['JS', '#b58900'], json: ['{}', '#b45309'], css: ['#', '#7c3aed'],
+  html: ['<>', '#e34c26'], md: ['M', '#57534e'], svg: ['<>', '#d97706'],
+}
+function FileIcon({ path }: { path: string }) {
+  const k = KINDS[path.split('.').pop()?.toLowerCase() ?? '']
+  return k ? <span className="fic" style={{ color: k[1] }}>{k[0]}</span> : <span className="fic"><IFile /></span>
+}
+
+/** The open file, read-only: a path bar, line numbers and coloured code. */
+function Viewer({ f }: { f: TarFile }) {
+  const text = f.text ?? ''
+  const body = useMemo(() => highlight(text, f.path), [text, f.path])
+  const n = Math.max(1, text.split('\n').length - (text.endsWith('\n') ? 1 : 0))
+  const gutter = useMemo(() => Array.from({ length: n }, (_, i) => i + 1).join('\n'), [n])
+  const parts = f.path.split('/')
+  return (
+    <div className="fview">
+      <div className="fname" title={f.path}>
+        {parts.length > 1 && <span className="fdir">{parts.slice(0, -1).join(' / ')} /</span>}
+        <span className="fbase"><FileIcon path={f.path} />{parts[parts.length - 1]}</span>
+        <span className="fsize">{f.size < 1024 ? `${f.size} B` : `${(f.size / 1024).toFixed(1)} KB`}</span>
+      </div>
+      {f.text === null ? <p className="fnote">Binary file, not shown.</p>
+        : f.size > 300_000 ? <p className="fnote">Too large to show here.</p>
+        : <div className="fcode"><pre className="gut" aria-hidden>{gutter}</pre><pre className="src">{body}</pre></div>}
+    </div>
+  )
+}
+
+/** The project's files as of the last finished turn: a file tree and a read-only
+ *  viewer. It asks the platform for the session's files and unpacks them here. */
 function Code({ id, version }: { id: string; version: unknown }) {
   // undefined: loading; null: nothing saved yet; 'error': couldn't load
   const [files, setFiles] = useState<TarFile[] | null | undefined | 'error'>(undefined)
   const [open, setOpen] = useState<string | null>(null)
+  const [shut, setShut] = useState<Set<string>>(() => new Set())   // folders the user closed
   useEffect(() => {
     let live = true
     api.workspace(id).then(async gz => {
@@ -216,21 +273,37 @@ function Code({ id, version }: { id: string; version: unknown }) {
     }).catch(() => live && setFiles('error'))
     return () => { live = false }
   }, [id, version])
+  const root = useMemo(() => Array.isArray(files) ? tree(files) : null, [files])
   if (files === undefined) return <div className="frame"><div className="waiting">Loading files…</div></div>
   if (files === 'error') return <div className="frame"><div className="waiting">Couldn't load the files. Try again in a moment.</div></div>
-  if (!files?.length) return <div className="frame"><div className="waiting">Files appear here after the first change is saved.</div></div>
+  if (!files?.length || !root) return <div className="frame"><div className="waiting">Files appear here after the first change is saved.</div></div>
   const cur = files.find(f => f.path === open) ?? files.find(f => /(^|\/)(src\/)?(App|main|index)\.[jt]sx?$/.test(f.path)) ?? files[0]
+  const toggle = (p: string) => setShut(s => { const t = new Set(s); t.has(p) ? t.delete(p) : t.add(p); return t })
+  const rows: React.ReactNode[] = []
+  const walk = (d: Dir, depth: number) => {
+    for (const sub of d.dirs) {
+      const closed = shut.has(sub.path)
+      rows.push(<li key={`d:${sub.path}`}>
+        <button className={`frow dir${closed ? '' : ' open'}`} style={{ paddingLeft: 6 + depth * 12 }}
+                title={sub.path} aria-expanded={!closed} onClick={() => toggle(sub.path)}>
+          <span className="chev"><IChevR /></span><span className="fic"><IFolder /></span><span className="fnm">{sub.name}</span>
+        </button></li>)
+      if (!closed) walk(sub, depth + 1)
+    }
+    for (const f of d.files) rows.push(<li key={f.path}>
+      <button className={`frow${f.path === cur.path ? ' on' : ''}`} style={{ paddingLeft: 6 + depth * 12 + 18 }}
+              title={f.path} onClick={() => setOpen(f.path)}>
+        <FileIcon path={f.path} /><span className="fnm">{base(f.path)}</span>
+      </button></li>)
+  }
+  walk(root, 0)
   return (
     <div className="bcode">
-      <ul className="ftree">{files.map(f => (
-        <li key={f.path}><button className={f.path === cur.path ? 'on' : ''} title={f.path}
-                                 onClick={() => setOpen(f.path)}>{split(f.path)}</button></li>))}</ul>
-      <div className="fview">
-        <div className="fname" title={cur.path}>{split(cur.path)}<span className="fsize">{(cur.size / 1024).toFixed(1)} KB</span></div>
-        {cur.text === null ? <p className="hnone">Binary file, not shown.</p>
-          : cur.size > 300_000 ? <p className="hnone">Too large to show here.</p>
-          : <pre>{cur.text}</pre>}
+      <div className="fside">
+        <div className="fhead">Files</div>
+        <ul className="ftree">{rows}</ul>
       </div>
+      <Viewer key={cur.path} f={cur} />
     </div>
   )
 }

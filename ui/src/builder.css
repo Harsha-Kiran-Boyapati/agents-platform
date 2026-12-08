@@ -35,7 +35,8 @@ input.pname { background: var(--card); border-color: #cfc9bf; outline: 0; width:
 .btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px;
   border-radius: 10px; border: 1px solid transparent; background: none; color: var(--ink-2);
   cursor: pointer; font-size: 13px; white-space: nowrap; }
-.btn:hover { background: var(--well); color: var(--ink); }
+/* :not(:disabled) so the console's dark `button:hover` doesn't win on specificity */
+.btn:hover:not(:disabled) { background: var(--well); color: var(--ink); }
 .btn.solid { background: var(--pop); color: #fff; font-weight: 500; }
 .btn.solid:hover { background: #3a3632; color: #fff; }
 .btn.icon { width: 32px; padding: 0; justify-content: center; }
@@ -160,18 +161,47 @@ input.pname { background: var(--card); border-color: #cfc9bf; outline: 0; width:
 .bhist .hacts .btn { height: 28px; border-color: var(--line); }
 .bhist .hnone { color: var(--ink-3); }
 
-/* code view */
-.bcode { flex: 1; min-width: 0; display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-.ftree { list-style: none; margin: 0; padding: 8px; width: 220px; flex: none; overflow: auto; border-right: 1px solid var(--line); }
-.ftree button { all: unset; box-sizing: border-box; display: flex; width: 100%; padding: 4px 8px; border-radius: 6px; cursor: pointer;
-  font: 12px ui-monospace, Menlo, monospace; color: var(--ink-2); white-space: nowrap; }
-.fdir, .fbase { overflow: hidden; text-overflow: ellipsis; }
-.fdir { flex: 0 1000 auto; min-width: 1.5em; opacity: .7; }   /* shrinks first */
-.fbase { flex: 0 1 auto; min-width: 0; }
-.ftree button:hover { background: var(--well); }
-.ftree button.on { background: var(--well); color: var(--ink); font-weight: 600; }
-.fview { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.fname { padding: 8px 14px; border-bottom: 1px solid var(--line); font: 12px ui-monospace, Menlo, monospace; display: flex; white-space: nowrap; min-width: 0; }
-.fname .fsize { color: var(--ink-3); flex: none; margin-left: 10px; }
-.fview pre { margin: 0; padding: 12px 14px; overflow: auto; flex: 1; font: 12px/1.55 ui-monospace, Menlo, monospace; tab-size: 2; }
-.fview .hnone { padding: 14px; }
+/* code view: a file tree on a muted side, an editor-style read-only viewer */
+.bcode { flex: 1; min-width: 0; min-height: 0; display: flex; background: var(--card); border: 1px solid var(--line);
+  border-radius: 14px; overflow: hidden; }
+.fside { width: clamp(200px, 32%, 260px); flex: none; display: flex; flex-direction: column; min-height: 0;
+  background: var(--paper); border-right: 1px solid var(--line); }
+.fhead { height: 40px; flex: none; display: flex; align-items: center; padding: 0 14px;
+  font-size: 12px; font-weight: 600; color: var(--ink-2); border-bottom: 1px solid var(--line-2); }
+.ftree { list-style: none; margin: 0; padding: 6px; overflow: auto; flex: 1; }
+.builder .frow { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; height: 26px;
+  padding-right: 8px; border-radius: 6px; cursor: pointer; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.builder .frow:hover { background: var(--line-2); color: var(--ink); }
+.builder .frow.on { background: var(--well); color: var(--ink); font-weight: 500; box-shadow: inset 2px 0 0 var(--ink-3); }
+.builder .frow:focus-visible { outline: 2px solid #cfc9bf; outline-offset: -2px; }
+.frow .fnm { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.frow .chev { display: grid; place-items: center; width: 12px; flex: none; color: var(--ink-3); transition: transform .12s; }
+.frow .chev svg { width: 12px; height: 12px; stroke-width: 2.2; }
+.frow.open .chev { transform: rotate(90deg); }
+.fic { width: 16px; flex: none; display: grid; place-items: center; color: var(--ink-3);
+  font: 700 9px/1 ui-monospace, Menlo, monospace; letter-spacing: -.02em; }
+.builder .fic svg { width: 15px; height: 15px; stroke-width: 1.6; }
+.frow.dir .fic { color: #a8a29e; }
+
+.fview { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.fname { height: 40px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 14px; min-width: 0;
+  border-bottom: 1px solid var(--line-2); font-size: 12.5px; white-space: nowrap; }
+.fname .fdir { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; flex: 0 1000 auto; min-width: 1.5em; }
+.fname .fbase { display: flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 500; overflow: hidden; min-width: 0; }
+.fname .fsize { margin-left: auto; padding-left: 12px; color: var(--ink-3); flex: none; font-size: 12px; }
+.fcode { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: flex-start;
+  font: 13px/1.6 "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }
+.fcode pre { margin: 0; font: inherit; padding: 12px 0 24px; }
+.fcode .gut { position: sticky; left: 0; flex: none; min-width: 3.2em; padding-left: 12px; padding-right: 14px; text-align: right;
+  color: #b8b2a9; background: var(--card); user-select: none; }
+.fcode .src { flex: none; padding-right: 24px; color: #24292f; }
+.fnote { padding: 16px; color: var(--ink-3); margin: 0; }
+/* light code colours, close to GitHub's light theme */
+.t-com { color: #6e7781; font-style: italic; }
+.t-str { color: #0a3069; }
+.t-kw { color: #cf222e; }
+.t-lit, .t-num { color: #0550ae; }
+.t-fn { color: #8250df; }
+.t-typ { color: #953800; }
+.t-tag { color: #116329; }
+.t-prop { color: #0550ae; }
