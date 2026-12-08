@@ -12,13 +12,15 @@ import { SignInButton } from './SignInButton'
 export function Home() {
   const { value: products } = useLoad(() => api.products(), [])
   const { authed } = useSession()
+  // signed out, the platform opens on its public screen: the agents
+  const platform = authed ? '#/sessions' : '#/agents'
 
   return (
     <div className="home">
       <header>
         <div className="mark">P</div>
         <span className="sp" />
-        <a href="#/sessions">Platform</a>
+        <a href={platform}>Platform</a>
         <a href="/docs/" target="_blank" rel="noopener">Docs</a>
         <SignInButton className="homebtn" />
       </header>
@@ -36,10 +38,10 @@ export function Home() {
           </a>
         ))}
         {/* always shown; signed out, it asks for a sign-in first */}
-        <a className="product quiet" href="#/sessions">
+        <a className="product quiet" href={platform}>
           <b>Platform</b>
           <span>The control plane itself: every agent, session, event and cent, as the platform sees them.
-            {!authed && ' Sign in to open it.'}</span>
+            {!authed && ' Browse the agents now; sign in for sessions.'}</span>
           <em>Open &rarr;</em>
         </a>
       </div>

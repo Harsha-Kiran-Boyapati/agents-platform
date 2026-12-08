@@ -99,7 +99,7 @@ function Dashboard() {
         <span className="bname">{agent?.product ?? 'Builder'}</span>
         <span className="sp" />
         <a href="/" className="btn">Home</a>
-        <a href="/#/sessions" className="btn">Platform</a>
+        <a href={authed ? '/#/sessions' : '/#/agents'} className="btn">Platform</a>
         <SignInButton />
       </header>
       <div className="bland">
