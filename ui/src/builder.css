@@ -47,9 +47,6 @@ input.pname { background: var(--card); border-color: #cfc9bf; outline: 0; width:
 .pathbox:focus-within { border-color: #cfc9bf; }
 .pathbox input { width: 100%; border: 0; outline: 0; background: none; font: inherit; font-size: 13px; color: var(--ink); }
 .pathbox input::placeholder { color: var(--ink-3); }
-.builder.nochat .btop, .builder.nochat .bbody { grid-template-columns: auto minmax(0, 1fr); }
-.builder.nochat .bchat { display: none; }
-.builder.nochat .btop .tl { padding-right: 4px; }
 
 /* ---- landing ------------------------------------------------------------ */
 .builder.land { overflow-y: auto; background:
