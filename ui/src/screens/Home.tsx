@@ -18,7 +18,7 @@ export function Home() {
       <header>
         <div className="mark">P</div>
         <span className="sp" />
-        {authed && <a href="#/sessions">Console</a>}
+        <a href="#/sessions">Platform</a>
         <a href="/docs/" target="_blank" rel="noopener">Docs</a>
         <SignInButton className="homebtn" />
       </header>
@@ -35,13 +35,13 @@ export function Home() {
             <em>Open &rarr;</em>
           </a>
         ))}
-        {authed && (
-          <a className="product quiet" href="#/sessions">
-            <b>Console</b>
-            <span>Every agent, session, event and cent, as the platform sees them.</span>
-            <em>Open &rarr;</em>
-          </a>
-        )}
+        {/* always shown; signed out, it asks for a sign-in first */}
+        <a className="product quiet" href="#/sessions">
+          <b>Platform</b>
+          <span>The control plane itself: every agent, session, event and cent, as the platform sees them.
+            {!authed && ' Sign in to open it.'}</span>
+          <em>Open &rarr;</em>
+        </a>
       </div>
     </div>
   )
