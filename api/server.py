@@ -84,6 +84,7 @@ routes = [
     Route("/v1/sessions/{id}", sessions.delete, methods=["DELETE"]),
     Route("/v1/sessions/{id}/threads", sessions.threads, methods=["GET"]),
     Route("/v1/sessions/{id}/preview", sessions.preview, methods=["GET"]),
+    Route("/v1/sessions/{id}/workspace", checkpoints.workspace, methods=["GET"]),
     Route("/v1/sessions/{id}/checkpoints", checkpoints.list_, methods=["GET"]),
     Route("/v1/sessions/{id}/checkpoints/{seq}/download", checkpoints.download, methods=["GET"]),
     Route("/v1/sessions/{id}/checkpoints/{seq}/restore", checkpoints.restore, methods=["POST"]),

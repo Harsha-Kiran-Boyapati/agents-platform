@@ -164,3 +164,14 @@ def test_move_to_bucket_empties_the_column_and_keeps_the_archive(box, monkeypatc
     assert checkpoints.move_to_bucket() >= 1
     assert db.one("SELECT data FROM checkpoints WHERE session_id = %s", s["id"])["data"] is None
     assert _names(checkpoints.get(s["id"], 1)["data"]) == ["a.txt"]
+
+
+def test_workspace_serves_the_newest_files_without_a_version_number(box):
+    s, inp = box
+    c = TestClient(app)
+    assert c.get(f"/v1/sessions/{s['id']}/workspace").status_code == 404      # nothing saved yet
+    _turn(s, inp, "one", {"a.txt": "one"})
+    _turn(s, inp, "two", {"b.txt": "two"})
+    r = c.get(f"/v1/sessions/{s['id']}/workspace")
+    assert r.status_code == 200 and _names(r.content) == ["a.txt", "b.txt"]
+    assert c.get("/v1/sessions/sess_nope/workspace").status_code == 404

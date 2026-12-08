@@ -105,6 +105,13 @@ export const api = {
   createSession: (b: Record<string, unknown>) => req<Session>('/sessions', b),
   checkpoints: (id: string) =>
     req<{ data: Checkpoint[] }>(`/sessions/${id}/checkpoints`).then(b => b.data),
+  /** The session's saved files as a gzipped tar: the newest, whatever version that is. */
+  workspace: async (id: string): Promise<ArrayBuffer | null> => {
+    const r = await fetch(`/v1/sessions/${id}/workspace`, { headers: authHeaders(), cache: 'no-cache' });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`${r.status}`);
+    return r.arrayBuffer();
+  },
   restoreCheckpoint: (id: string, seq: number) =>
     req<{ restored: number }>(`/sessions/${id}/checkpoints/${seq}/restore`, {}),
   updateAgent: (id: string, b: Record<string, unknown>) => req<Agent>(`/agents/${id}`, b),

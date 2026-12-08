@@ -37,6 +37,20 @@ def download(request: Request):
                     headers={"content-disposition": f'attachment; filename="{name}"'})
 
 
+def workspace(request: Request):
+    """The session's saved files, newest version, as a .tar.gz. What an app that wants
+    to show the files asks for: it needs to know nothing about versions."""
+    if _session(request) is None:
+        return J({"error": "not found"}, status_code=404)
+    sid = request.path_params["id"]
+    newest = (checkpoints.list_for(sid) or [None])[0]
+    c = newest and checkpoints.get(sid, newest["seq"])
+    if not c:
+        return J({"error": "no saved files yet"}, status_code=404)
+    return Response(bytes(c["data"]), media_type="application/gzip",
+                    headers={"cache-control": "no-cache", "etag": f'"{c["id"]}"'})
+
+
 def restore(request: Request):
     """Put the session's files back as they were in this version, in the live box.
 

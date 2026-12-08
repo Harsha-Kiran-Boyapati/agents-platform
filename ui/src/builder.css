@@ -159,3 +159,19 @@ input.pname { background: var(--card); border-color: #cfc9bf; outline: 0; width:
 .bhist .hacts { display: flex; gap: 6px; }
 .bhist .hacts .btn { height: 28px; border-color: var(--line); }
 .bhist .hnone { color: var(--ink-3); }
+
+/* code view */
+.bcode { flex: 1; min-width: 0; display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.ftree { list-style: none; margin: 0; padding: 8px; width: 220px; flex: none; overflow: auto; border-right: 1px solid var(--line); }
+.ftree button { all: unset; box-sizing: border-box; display: flex; width: 100%; padding: 4px 8px; border-radius: 6px; cursor: pointer;
+  font: 12px ui-monospace, Menlo, monospace; color: var(--ink-2); white-space: nowrap; }
+.fdir, .fbase { overflow: hidden; text-overflow: ellipsis; }
+.fdir { flex: 0 1000 auto; min-width: 1.5em; opacity: .7; }   /* shrinks first */
+.fbase { flex: 0 1 auto; min-width: 0; }
+.ftree button:hover { background: var(--well); }
+.ftree button.on { background: var(--well); color: var(--ink); font-weight: 600; }
+.fview { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fname { padding: 8px 14px; border-bottom: 1px solid var(--line); font: 12px ui-monospace, Menlo, monospace; display: flex; white-space: nowrap; min-width: 0; }
+.fname .fsize { color: var(--ink-3); flex: none; margin-left: 10px; }
+.fview pre { margin: 0; padding: 12px 14px; overflow: auto; flex: 1; font: 12px/1.55 ui-monospace, Menlo, monospace; tab-size: 2; }
+.fview .hnone { padding: 14px; }

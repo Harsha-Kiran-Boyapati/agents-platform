@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Block, type Checkpoint, ago, api } from '../api'
 import { useLoad, useSessionStream } from '../hooks'
 import { navigate } from '../nav'
+import { type TarFile, untar } from '../untar'
 import { Prose } from '../prose'
 import { useSession } from '../session'
 import { SignInButton } from './SignInButton'
@@ -47,6 +48,7 @@ const IPanelR = () => <Icon d="M3 5h18v14H3zM15 5v14" />
 const IUp = () => <Icon d="M12 19V5M5 12l7-7 7 7" />
 const IStop = () => <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /></svg>
 const ICheck = () => <Icon d="M5 12l5 5 9-10" />
+const ICode = () => <Icon d="M8 7l-5 5 5 5M16 7l5 5-5 5" />
 const IHistory = () => <Icon d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v5l3 2" />
 const ICross = () => <Icon d="M6 6l12 12M18 6L6 18" />
 
@@ -192,6 +194,47 @@ function History({ id, canEdit, running, onRestored, onClose }: {
   )
 }
 
+// ---- code -----------------------------------------------------------------
+
+/** The project's files as of the last finished turn: a file list and a read-only
+ *  viewer. It asks the platform for the session's files and unpacks them here. */
+/** A path as folder + name, so a long folder is what gets cut, never the file's name. */
+const split = (path: string) => {
+  const i = path.lastIndexOf('/') + 1
+  return <>{i > 0 && <span className="fdir">{path.slice(0, i)}</span>}<span className="fbase">{path.slice(i)}</span></>
+}
+
+function Code({ id, version }: { id: string; version: unknown }) {
+  // undefined: loading; null: nothing saved yet; 'error': couldn't load
+  const [files, setFiles] = useState<TarFile[] | null | undefined | 'error'>(undefined)
+  const [open, setOpen] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    api.workspace(id).then(async gz => {
+      const f = gz ? await untar(gz) : null
+      if (live) setFiles(f)
+    }).catch(() => live && setFiles('error'))
+    return () => { live = false }
+  }, [id, version])
+  if (files === undefined) return <div className="frame"><div className="waiting">Loading files…</div></div>
+  if (files === 'error') return <div className="frame"><div className="waiting">Couldn't load the files. Try again in a moment.</div></div>
+  if (!files?.length) return <div className="frame"><div className="waiting">Files appear here after the first change is saved.</div></div>
+  const cur = files.find(f => f.path === open) ?? files.find(f => /(^|\/)(src\/)?(App|main|index)\.[jt]sx?$/.test(f.path)) ?? files[0]
+  return (
+    <div className="bcode">
+      <ul className="ftree">{files.map(f => (
+        <li key={f.path}><button className={f.path === cur.path ? 'on' : ''} title={f.path}
+                                 onClick={() => setOpen(f.path)}>{split(f.path)}</button></li>))}</ul>
+      <div className="fview">
+        <div className="fname" title={cur.path}>{split(cur.path)}<span className="fsize">{(cur.size / 1024).toFixed(1)} KB</span></div>
+        {cur.text === null ? <p className="hnone">Binary file, not shown.</p>
+          : cur.size > 300_000 ? <p className="hnone">Too large to show here.</p>
+          : <pre>{cur.text}</pre>}
+      </div>
+    </div>
+  )
+}
+
 // ---- editor ---------------------------------------------------------------
 
 /** One line for a tool call, in words a user reads. The console shows the raw
@@ -278,6 +321,7 @@ function Project({ id }: { id: string }) {
   const [path, setPath] = useState('/')
   const [reload, setReload] = useState(0)
   const [hist, setHist] = useState(false)
+  const [view, setView] = useState<'preview' | 'code'>('preview')
   const { mine } = useSession()
   const [copied, setCopied] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
@@ -346,7 +390,9 @@ function Project({ id }: { id: string }) {
         </div>
         <div className="tr">
           {pv && <>
-          <span className="btn tab"><IEye />Preview</span>
+          <button className={`btn${view === 'preview' ? ' tab' : ''}`} onClick={() => setView('preview')}><IEye />Preview</button>
+          <button className={`btn${view === 'code' ? ' tab' : ''}`} onClick={() => setView('code')}><ICode />Code</button>
+          {view === 'preview' && <>
           <form className="pathbox" onSubmit={e => {
             e.preventDefault()
             const v = new FormData(e.currentTarget).get('path')?.toString().trim() || '/'
@@ -359,7 +405,7 @@ function Project({ id }: { id: string }) {
                   onClick={() => setReload(n => n + 1)}><IRefresh /></button>
           {src && <a className="btn icon" href={src} target="_blank" rel="noreferrer"
                      title="Open in new tab" aria-label="Open in new tab"><IOut /></a>}
-          </>}
+          </>}</>}
           <span className="sp" />
           <button className={`btn${hist ? ' pressed' : ''}`} onClick={() => setHist(h => !h)}
                   title="Versions of this project's files"><IHistory />History</button>
@@ -392,13 +438,13 @@ function Project({ id }: { id: string }) {
           )}
         </div>
         {pv && <div className="bpreview">
-          <div className="frame">
+          {view === 'code' ? <Code id={id} version={running} /> : <div className="frame">
             {src
               ? <iframe key={`${src}#${reload}`} src={src} title="Preview" />
               : <div className="waiting">{running ? 'Starting live preview…'
                   : p?.reason?.startsWith('the sandbox') ? 'Preview stopped. Send a message and it restarts from your last saved version.'
                   : 'Your app appears here once it is built.'}</div>}
-          </div>
+          </div>}
         </div>}
       </div>
     </div>
