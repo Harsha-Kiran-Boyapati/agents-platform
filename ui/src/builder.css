@@ -119,8 +119,6 @@ input.pname { background: var(--card); border-color: #cfc9bf; outline: 0; width:
 .frame { flex: 1; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px;
   overflow: hidden; display: flex; justify-content: center; background: var(--well); }
 .frame iframe { border: 0; background: #fff; height: 100%; width: 100%; }
-.frame.tablet iframe { width: 768px; max-width: 100%; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
-.frame.mobile iframe { width: 390px; max-width: 100%; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 .frame .waiting { align-self: center; color: var(--ink-3); text-align: center; }
 
 @media (max-width: 760px) {

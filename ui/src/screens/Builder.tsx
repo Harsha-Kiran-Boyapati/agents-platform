@@ -42,9 +42,6 @@ function L({ to, className, title, children }: {
 const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24"><path d={d} /></svg>
 const IRefresh = () => <Icon d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
 const IOut = () => <Icon d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
-const IDesk = () => <Icon d="M3 5h18v11H3zM8 20h8M12 16v4" />
-const ITablet = () => <Icon d="M3 4h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM12 17h.01" />
-const IPhone = () => <Icon d="M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" />
 const IEye = () => <Icon d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
 const IPanelR = () => <Icon d="M3 5h18v14H3zM15 5v14" />
 const IUp = () => <Icon d="M12 19V5M5 12l7-7 7 7" />
@@ -267,7 +264,6 @@ function ProjectName({ id, title, onSaved }: { id: string; title: string; onSave
                 }} />
 }
 
-type Device = 'desktop' | 'tablet' | 'mobile'
 
 function Project({ id }: { id: string }) {
   const [nonce, bump] = useState(0)
@@ -276,7 +272,6 @@ function Project({ id }: { id: string }) {
   const { value: blocks } = useLoad(() => api.transcript(id), [id, nonce])
   const { value: p } = useLoad(() => api.preview(id).catch(() => null), [id, nonce])
   const [text, setText] = useState('')
-  const [device, setDevice] = useState<Device>('desktop')
   // the preview can be hidden; the chat is always there
   const [pv, setPv] = useState(() => localStorage.getItem('builder-preview') !== '0')
   const [chatW, setChatW] = useState(() => Number(localStorage.getItem('builder-chatw')) || 400)
@@ -336,10 +331,6 @@ function Project({ id }: { id: string }) {
     await navigator.clipboard?.writeText(base)
     setCopied(true); setTimeout(() => setCopied(false), 2000)
   }
-  const dev = (d: Device, label: string, I: () => React.JSX.Element) => (
-    <button className={`btn icon${device === d ? ' pressed' : ''}`} title={label} aria-label={label}
-            onClick={() => setDevice(d)}><I /></button>
-  )
 
   return (
     <div className={`builder${pv ? '' : ' nopreview'}`}
@@ -356,10 +347,6 @@ function Project({ id }: { id: string }) {
         <div className="tr">
           {pv && <>
           <span className="btn tab"><IEye />Preview</span>
-          <span className="sep" />
-          {dev('desktop', 'Desktop view', IDesk)}
-          {dev('tablet', 'Tablet view', ITablet)}
-          {dev('mobile', 'Mobile view', IPhone)}
           <form className="pathbox" onSubmit={e => {
             e.preventDefault()
             const v = new FormData(e.currentTarget).get('path')?.toString().trim() || '/'
@@ -405,7 +392,7 @@ function Project({ id }: { id: string }) {
           )}
         </div>
         {pv && <div className="bpreview">
-          <div className={`frame ${device}`}>
+          <div className="frame">
             {src
               ? <iframe key={`${src}#${reload}`} src={src} title="Preview" />
               : <div className="waiting">{running ? 'Starting live preview…'
