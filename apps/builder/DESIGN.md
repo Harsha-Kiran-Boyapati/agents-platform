@@ -175,6 +175,15 @@ column; "Inspector" swaps back to the event inspector.
 Empty states in the right column: "Starting the sandbox…" while the first turn
 runs, "Nothing to preview yet" before the first message.
 
+### A live Lovable run (2026-12-08), same prompt
+
+Prompt: "A shared reading list: anyone can add a book with a title and author, mark it as read, and search the list." What Lovable did, to copy:
+
+- The project opened at `lovable.dev/projects/<uuid>`: a project id in the address, nothing about sessions. Builder does the same (`/builder/proj_...`).
+- The chat opened within seconds, auto-titled the project ("The Shared Bookshelf") and talked as it worked: one plain line of reasoning ("Needs shared persistence", then it set up a backend), then a live status line ("Setting up the shared reading list").
+- After about a minute the preview appeared with a finished design. The app was named "Shelf", with a serif heading and a one-line tagline, warm cream background, rounded inputs, a muted terracotta button, and an empty state that says what to do ("No books yet, add the first one."). A toast narrated a late fix ("Making the read checkbox respond instantly").
+- Takeaway for Builder: the gap is taste, not layout. Our system prompt should ask for a distinct name, one font pairing, a warm palette and a worded empty state, and the chat should open with a short plan line before the tool cards.
+
 ## 5. One turn, end to end
 
 1. The user's message is an event; Temporal runs a turn for the thread (unchanged).
