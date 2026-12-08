@@ -184,6 +184,38 @@ Prompt: "A shared reading list: anyone can add a book with a title and author, m
 - After about a minute the preview appeared with a finished design. The app was named "Shelf", with a serif heading and a one-line tagline, warm cream background, rounded inputs, a muted terracotta button, and an empty state that says what to do ("No books yet, add the first one."). A toast narrated a late fix ("Making the read checkbox respond instantly").
 - Takeaway for Builder: the gap is taste, not layout. Our system prompt should ask for a distinct name, one font pairing, a warm palette and a worded empty state, and the chat should open with a short plan line before the tool cards.
 
+## 4b. Publishing to Cloudflare (design, not built)
+
+Goal: a **Publish** button, as in Lovable, that puts a project on a public address that keeps working when the sandbox is gone. Generated apps are published to Cloudflare Workers with D1 (Cloudflare's SQLite); the sandbox stays what it is, the place the app is built and previewed.
+
+**Decisions**
+
+| # | Decision | Why |
+|---|---|---|
+| P1 | Preview and published app run the same code on the same runtime: the starter becomes Hono (API) + React (Vite) on `@cloudflare/vite-plugin`, with D1 | Whatever the agent previews is what publishes. A separate "convert to Workers" step would break apps at publish time |
+| P2 | The agent writes the API in `worker/index.js` and talks to the database through `c.env.DB` (D1). Tables are created idempotently on first request (`CREATE TABLE IF NOT EXISTS`) | The same code creates the schema in the sandbox's local D1 and in the published D1. No migration step |
+| P3 | Publish = `vite build`, create a D1 database, `wrangler deploy`, using one Cloudflare API token of ours | The user needs no Cloudflare account. The worker is named from the project id |
+| P4 | Publishing copies the code only, not the preview's data. The published app starts with an empty database | Preview data is test data. Copying it is a later option |
+| P5 | The project's Publish state (address, last published time) is stored on the session's metadata | One more event type, nothing new in the platform |
+| P6 | Builder is still the only place that knows any of this. The platform sees only an agent, a template and a tool | Same rule as the rest of the design |
+
+**Checked on E2B (2026-12-08), on the existing `builder` template (Node 22)**
+
+- Hono + `@cloudflare/vite-plugin` + a local D1 binding ran as one process on port 3000. `POST /api/visits` twice returned `{"n":1}` and `{"n":2}`, so D1 persists across requests.
+- `vite dev` serves the React page from the same process, as the current starter does.
+- `vite build` made `dist/client` and `dist/app` (the Worker). `wrangler deploy --dry-run` listed the `DB` binding as a D1 Database.
+- Install took 44 s with only `registry.npmjs.org` allowed, so the box needs no other host for local development. A harmless warning appears at start: it cannot fetch Cloudflare's request metadata.
+- Not checked: a real deploy (needs the API token), Vite hot reload after a sandbox pause and resume, and how well DeepSeek writes Hono + D1 compared with Express + better-sqlite3.
+
+**What changes**
+
+- The template (`template/starter`, `build.py`): Hono, D1, the Vite plugin, `wrangler`.
+- `system_prompt.md`: the Workers rules, no Node-only APIs and no local files, `c.env.DB` instead of `db`.
+- `START` stays one process on port 3000.
+- A `publish` tool or button path: build, create D1, deploy, return the address.
+
+**Open before building:** check Cloudflare's free-plan limits on Workers and D1 databases per account, since every published project is one of each; decide whether anonymous or guest accounts may publish; and decide what happens to a published app when its project is deleted.
+
 ## 5. One turn, end to end
 
 1. The user's message is an event; Temporal runs a turn for the thread (unchanged).
