@@ -8,7 +8,7 @@ Every command an agent runs executes in an isolated sandbox: a Linux machine tha
 |---|---|
 | **Tools** | `bash` always. `write_file` and `edit_file` if the agent lists them. `restart_preview` for agents that serve an app. |
 | **Files** | A working directory that persists for the life of the session. |
-| **Network** | Denied, except package registries (`pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`). |
+| **Network** | Denied, except an allow-list. By default that is the package registries `pypi.org`, `files.pythonhosted.org` and `registry.npmjs.org`. |
 | **Time** | 30 seconds per command. Start anything longer in the background. |
 | **Output** | 64 KiB per tool result. Longer output keeps its start and, mostly, its end, where errors usually are. |
 

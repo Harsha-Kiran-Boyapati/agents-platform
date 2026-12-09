@@ -7,7 +7,7 @@ status: accepted — built 2026-12-08
 **As built (2026-12-08)**, three details differ from the decision below: an agent
 names one `port`, not a list; the preview is E2B's own public URL rather than a route
 of ours (decision 7); and there is no reaper or paused retention yet (decision 8),
-so a kept box lives until its session is deleted, which kills it.
+so a kept box lives until its session is deleted, which kills it. Open checks 4 and 5 below are still open.
 
 ADR-0012 made one lifecycle the only lifecycle: a fresh instance per turn,
 seeded from a filesystem snapshot and killed at the end. That is right for the

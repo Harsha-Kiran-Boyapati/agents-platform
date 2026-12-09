@@ -4,7 +4,7 @@ The platform is a small set of ideas held strictly: the log is the only store, a
 
 ## Three decisions
 
-**The log is the only store.** A session's status, transcript, cost and the model's input are all computed from its events, never kept beside them. When a cached value and the log disagree, the log is right. ([ADR-0001](../adr/0001-the-log-is-the-only-store.md))
+**The log is the only store.** The transcript, the cost and the model's input are computed from a session's events, never stored beside them. A few values, such as status, are cached for speed; when one disagrees with the log, the log is right. ([ADR-0001](../adr/0001-the-log-is-the-only-store.md))
 
 **A turn is a Temporal workflow.** Retries, crash recovery and "one turn per session at a time" are the workflow engine's job. A worker can die mid-turn and another finishes it. ([ADR-0003](../adr/0003-temporal-owns-exclusivity.md))
 

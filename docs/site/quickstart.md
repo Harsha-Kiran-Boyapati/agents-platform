@@ -4,17 +4,17 @@ Run your first agent in five minutes: create an agent, start a session, send it 
 
 ## Before you start
 
-Reading is open: anyone can list agents and read sessions without signing in. Writing (creating agents, starting sessions, sending messages) needs a credential.
+Reading is open: anyone can list agents and read sessions without signing in. Writing (creating agents, starting sessions, sending messages) needs a credential, and there are two:
 
-- **In the browser**, [sign in with Google](/). Every new account gets **$1 of model usage**, with no card and no invite.
-- **From code or a terminal**, use an API key, sent as a bearer token. Keys are issued by the platform admin.
+- **A Google sign-in**, in the browser. Every new account gets **$1 of model usage**, with no card and no invite. This is what the web apps use. The login is an `HttpOnly` cookie, so it works inside the app and cannot be copied into a terminal.
+- **An API key**, for code and terminals. Keys are not self-serve: the platform's admin creates one for a named person, and it is shown once. If you do not have one, you can still read everything below with `GET`, and use the apps in the browser.
 
 ```bash
 export PLATFORM=https://agents.harshakiran.com
-export TOKEN=plat_...        # your API key
+export TOKEN=plat_...        # an API key from the admin; only needed for writes
 ```
 
-> **Try it without a key.** `curl $PLATFORM/v1/agents` lists every public agent. Every `GET` on this page works unauthenticated.
+> **Try it without a key.** `curl $PLATFORM/v1/agents` lists every public agent, and reads such as `GET /v1/sessions/{id}/events` work without signing in.
 
 ## 1. Create an agent
 
@@ -34,7 +34,7 @@ curl -s $PLATFORM/v1/agents \
 
 ```json
 {
-  "id": "agent_01JQ8Z7X4N2KD5V0R3T6W9YB1C",
+  "id": "agent_ce78b853222f4eb19d9416",
   "name": "Data analyst",
   "version": 1,
   "model": { "id": "anthropic/claude-sonnet-5.5" },
@@ -55,7 +55,7 @@ curl -s $PLATFORM/v1/sessions \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "agent": "agent_01JQ8Z7X4N2KD5V0R3T6W9YB1C",
+    "agent": "agent_ce78b853222f4eb19d9416",
     "budget": { "type": "limit", "max_list_cost": { "amount": "50", "currency": "USD" } },
     "initial_events": [{
       "type": "user.message",
@@ -65,7 +65,7 @@ curl -s $PLATFORM/v1/sessions \
 ```
 
 ```json
-{ "id": "sesn_01JQ8ZB2M7H3", "status": "running", "agent_id": "agent_01JQ8Z7X4N2KD5V0R3T6W9YB1C", … }
+{ "id": "sesn_895f40caf6ca4151bbf698", "status": "running", "agent_id": "agent_ce78b853222f4eb19d9416", … }
 ```
 
 The `budget` is in cents: this session stops itself after spending $0.50.
@@ -75,7 +75,7 @@ The `budget` is in cents: this session stops itself after spending $0.50.
 Everything the agent does is appended to the session's event log. Tail it over Server-Sent Events:
 
 ```bash
-curl -N $PLATFORM/v1/sessions/sesn_01JQ8ZB2M7H3/events/stream
+curl -N $PLATFORM/v1/sessions/sesn_895f40caf6ca4151bbf698/events/stream
 ```
 
 ```text
@@ -99,7 +99,7 @@ data: {"id":"sevt_…","type":"session.status_idle","stop_reason":{"type":"end_t
 Send more events to the same session. They are queued and applied in order, so you can redirect a running agent in one call:
 
 ```bash
-curl -s $PLATFORM/v1/sessions/sesn_01JQ8ZB2M7H3/events \
+curl -s $PLATFORM/v1/sessions/sesn_895f40caf6ca4151bbf698/events \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"events": [

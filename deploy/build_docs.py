@@ -458,15 +458,15 @@ def _index(pages: list[dict], base: str) -> str:
     return f"""<div class="hero"><p class="eyebrow">Documentation</p>
 <h1>Agents Platform</h1>
 <p class="lead">Run AI agents over an API. Each one works in its own sandbox, every step
-it takes lands in an event log you can stream, and spending is capped before it
-happens.</p>
+it takes lands in an event log you can stream, and spending is checked
+before every model request.</p>
 <div class="ctas"><a class="btn primary" href="{base}/quickstart/">Quickstart &rarr;</a>
 <a class="btn" href="{base}/api/">API reference</a></div></div>
 
 <p class="label">How the platform works</p>
 <div class="facts">
-<div><b>One event log</b><span>Status, transcript and cost are all computed from it, so they never disagree.</span></div>
-<div><b>Durable turns</b><span>A crashed worker resumes the turn. A tool call never runs twice.</span></div>
+<div><b>One event log</b><span>The transcript and the cost are computed from it, so they cannot drift from what happened.</span></div>
+<div><b>Durable turns</b><span>A crashed worker's turn is resumed. A tool call is never retried behind the agent's back.</span></div>
 <div><b>Disposable sandboxes</b><span>Files persist between turns. Machines come and go.</span></div>
 </div>
 

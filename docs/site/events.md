@@ -1,6 +1,6 @@
 # Events and streaming
 
-A session's event log is the only thing the platform stores about it. The transcript, the cost and the session's status are all computed from it. Read it as a list, or tail it live.
+A session's event log is the source of truth. The transcript, the cost and the model's input are computed from it on every read. Read it as a list, or tail it live.
 
 ## The event shape
 

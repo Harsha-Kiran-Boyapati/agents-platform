@@ -19,7 +19,7 @@ Writing to something that is not yours returns `403`. A private agent, and every
 
 ## Signing in
 
-**Google.** Sign in on the home page. Any Google account with a verified address can sign in, and a new account starts with **$1 of model usage**. The browser holds a login cookie for 30 days; signing out ends it on the server.
+**Google.** Sign in on the home page. Any Google account with a verified address can sign in, and a new account starts with **$1 of model usage**. The browser holds a login cookie for 30 days, and signing out ends it on the server. The cookie is `HttpOnly` and `SameSite=Strict`, so it only works from the app itself.
 
 **API keys.** For scripts, send a key as a bearer token:
 
@@ -27,7 +27,7 @@ Writing to something that is not yours returns `403`. A private agent, and every
 curl $PLATFORM/v1/sessions -H "Authorization: Bearer plat_..."
 ```
 
-Keys are issued by the admin and shown once. Only a hash is stored.
+Keys are **issued only by the admin**, one per named person, with a spending cap. The secret is shown once and only its hash is stored. There is no way to create or rotate your own key yet, so signing in with Google does not give you one.
 
 ## Limits
 

@@ -4,7 +4,7 @@ A JSON API over HTTPS. Base URL: `https://agents.harshakiran.com/v1`.
 
 ## Basics
 
-**Authentication.** Send `Authorization: Bearer <key>`, or the browser's login cookie. `GET` requests work without either. See [Access and limits](access.md).
+**Authentication.** `GET` requests need no credential. Writes need an `Authorization: Bearer <key>` header, with a key issued by the admin, or the login cookie that Google sign-in sets in the browser. There is no self-serve key yet. See [Access and limits](access.md#signing-in).
 
 **Ids** are prefixed: `agent_`, `sesn_`, `sthr_` (thread), `sevt_` (event).
 
@@ -16,7 +16,7 @@ A JSON API over HTTPS. Base URL: `https://agents.harshakiran.com/v1`.
 { "data": [ … ], "next_page": "page_eyJvIjoi…", "prev_page": null, "has_more": true }
 ```
 
-Pass `after=<next_page>` for the next page. `limit` defaults to 20 for agents, 50 for sessions and 100 for events, up to 200. `order` is `desc` (newest first), except for events, which are `asc`.
+Pass `after=<next_page>` for the next page. `limit` defaults to 50 (20 for an agent's versions, 100 for events) and is capped at 200. `order` is `desc` (newest first), except for events, which are `asc`.
 
 ## Agents
 
@@ -65,13 +65,13 @@ Start a session. Returns `201`.
 | field | type | description |
 |---|---|---|
 | `agent` | string or object | **Required.** An agent id, or `{"id", "version"}` to pin a version, or `{"type": "agent_with_overrides", "id", "model"?, "system"?, "tools"?}`. |
-| `initial_events` | array | Up to 50 `user.message` events. The session starts running immediately. |
+| `initial_events` | array | `user.message` events. The session starts running immediately. |
 | `budget` | object | `{"type": "limit", "max_list_cost": {"amount", "currency"}}`. |
 | `title` | string | |
 
 ### GET /v1/sessions
 
-List sessions you can see, newest first. Filter with `agent_id` and `status`.
+List sessions you can see, newest first, archived ones included. Filter with `agent_id` and `status`.
 
 ### GET /v1/sessions/{id}
 
@@ -97,7 +97,7 @@ For an agent with a `session` lifecycle and a `port`: the URL its app is served 
 { "url": "https://3000-i8k2….e2b.app", "port": 3000 }
 ```
 
-`url` is `null`, with a `reason`, before the first tool call or after the box has stopped.
+`url` is `null`, with a `reason`, before the first tool call or after the box has stopped. `404` if the agent serves nothing.
 
 ### GET /v1/sessions/{id}/threads
 

@@ -24,7 +24,7 @@ Builder is one agent definition. Every Builder feature maps to a platform featur
 
 ### The agent definition
 
-This is, in essence, all of Builder's server side:
+This is, abridged, the live definition of Builder's agent. It is all of Builder's server side:
 
 ```json
 {
@@ -40,14 +40,14 @@ This is, in essence, all of Builder's server side:
     "idle_seconds": 600,
     "save": {
       "dir": "app",
-      "exclude": ["node_modules", "dist", "data.db"],
-      "after": "cd app && npm install"
+      "exclude": ["node_modules", "dist", "data.db", "data.db-shm", "data.db-wal", ".vite"],
+      "after": "cd app && npm install --no-audit --no-fund > /dev/null 2>&1; true"
     }
   },
   "metadata": {
     "product": "Builder",
     "path": "/builder",
-    "blurb": "Describe a small web app. It's built while you watch."
+    "blurb": "Describe a small web app. It's built with a real backend and database in a sandbox while you watch, and you can keep changing it."
   }
 }
 ```
@@ -72,10 +72,10 @@ An app is an agent with the right sandbox, and a client that talks to `/v1`. To 
 
 1. **Decide what the box keeps.** For a one-off task, keep the default `turn` lifecycle. For anything that serves something, use `session` with a `start` command and a `port`.
 2. **Write the system prompt.** Tell the agent where the app lives, how to check its work, and that the dev server is already running.
-3. **Register the agent** with `POST /v1/agents`. Set `metadata.product` to have it listed on the home page for signed-in people to use.
+3. **Register the agent** with `POST /v1/agents`, which needs a credential. Agents the admin owns and tags with `metadata.product` are also listed on the home page, and any signed-in person can start a session on them.
 4. **Build the client.** Create a session per project, send messages as events, render the stream, and embed `/preview` in an iframe.
 
-Anyone signed in can start a session on a listed product. Sessions are charged to the person using them, not to the app's owner.
+Sessions on a listed product belong to, and are charged to, the person using it, not the admin who registered it.
 
 ## Month-end close
 
@@ -86,4 +86,4 @@ The other kind of app is a job: a task that runs, finishes and gets graded. **Mo
 - **A person in the loop:** the agent is told never to guess. It asks about the one payment that only a person can explain, and a script answers as the accountant would.
 - **Grading:** the data has eight planted problems, including a duplicate booking, a cut-off error and a missing bank fee. A scorer reads the agent's final JSON and checks which ones it found and fixed.
 
-Graded runs on the live platform, one per model, took two to six minutes and cost 3 to 18 cents.
+Graded runs on the live platform, one per model, took about three to six minutes and cost 3 to 18 cents.
