@@ -1,16 +1,19 @@
 {
   "name": "career-coach",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "Voice-first career coach: the approved mock as a real app, running on agents-platform",
+  "description": "Voice-first career coach: live voice (Gemini Live via OpenRouter) on agents-platform",
   "scripts": {
     "start": "node server.js",
     "mock": "COACH_MOCK=1 node server.js",
-    "test": "node test/flow.test.js"
+    "test": "node test/flow.test.js && node test/live.test.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
   }
 }

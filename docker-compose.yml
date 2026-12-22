@@ -139,7 +139,14 @@ services:
       PLATFORM_API_TOKEN: ${PLATFORM_API_TOKEN:?set a token}
       COACH_MODEL: ${COACH_MODEL:-anthropic/claude-sonnet-5.5}
       COACH_MAX_TURNS_PER_HOUR: ${COACH_MAX_TURNS_PER_HOUR:-60}
-      # optional: a real voice instead of the browser's (Deepgram Aura)
+      # live voice: Gemini Live through OpenRouter's realtime API (alpha), with the
+      # platform's own OpenRouter key. The key stays on the server; browsers talk to
+      # the coach's relay at /coach/api/live. COACH_LIVE=0 falls back to browser voice.
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      COACH_LIVE: ${COACH_LIVE:-1}
+      COACH_LIVE_MODEL: ${COACH_LIVE_MODEL:-google/gemini-3.8-live}
+      COACH_LIVE_VOICE: ${COACH_LIVE_VOICE:-}
+      # optional, for the browser-voice fallback only: Deepgram Aura instead of the browser's voice
       DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
       TTS_VOICE: ${TTS_VOICE:-aura-2-orion-en}
       # optional: keep memory in the memory store service instead of the volume

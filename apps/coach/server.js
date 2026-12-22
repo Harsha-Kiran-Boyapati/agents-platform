@@ -14,6 +14,8 @@
 //   COACH_DATA_DIR      file memory location (default ./data)
 //   MEMSTORE_URL, MEMSTORE_KEY, MEMSTORE_STORE_ID   optional: keep memory in the memory store
 //   COACH_MAX_TURNS_PER_HOUR   per-person cap on messages (default 60)
+//   OPENROUTER_API_KEY  turns on live voice: Gemini Live through OpenRouter's realtime API
+//   COACH_LIVE_MODEL    default google/gemini-3.8-live;  COACH_LIVE_VOICE optional voice name
 //   DEEPGRAM_API_KEY    optional: speak with a real voice (Deepgram Aura) instead of the browser's
 //   TTS_VOICE           Deepgram voice, default aura-2-orion-en
 //   COACH_MOCK=1        fake coach for local testing, no platform calls
@@ -25,6 +27,9 @@ import { fileURLToPath } from 'node:url';
 import { fileMemory, memstoreMemory } from './memory.js';
 import { platformCoach } from './platform-coach.js';
 import { createTts } from '../voice/tts.js';
+import { attachRealtime } from '../voice/realtime-relay.js';
+import * as wsLib from 'ws';
+import { readFileSync } from 'node:fs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -104,6 +109,104 @@ function parseNote(raw, prevSummary) {
   return { talked: text.slice(0, 400), decided: '', promised: '', summary: text.slice(0, 160), todos: [], about: prevSummary || '' };
 }
 
+// ---------------------------------------------------------------- live voice (Gemini Live)
+const LIVE_KEY = process.env.COACH_LIVE === '0' ? '' : (process.env.OPENROUTER_API_KEY || '');
+const LIVE_MODEL = process.env.COACH_LIVE_MODEL || 'google/gemini-3.8-live';
+const SYSTEM = readFileSync(join(here, 'system_prompt.md'), 'utf8');
+const VOICE_NOTES = `
+Live voice
+- You are in a live voice call. The person can interrupt you at any time; if they do, stop and listen.
+- When they commit to a concrete career step, say it back in one sentence and call save_todo.
+- In their first session, learn their name and, one at a time and conversationally, these five things: their role, level, company and how long they've been there; what they're proudest of this year and what changed because of it; who above their manager knows their name; where they want to be in two years; one thing they keep putting off learning. When you have their name, call save_profile, and call it again as you learn the rest. Don't make it feel like a form.
+- Never mention tools, notes or the app.`;
+const FIRST_SESSION = `[App: this is their very first session. Introduce yourself in one short sentence as their career coach, then ask what you should call them. Speak only that.]`;
+const END_PROMPT = `[App: the person just ended the session. Do not speak. Call save_session_note now with the note for this session.]`;
+const LIVE_TOOLS = [
+  { type: 'function', name: 'save_profile', description: 'Save what you learned about the person in their first session.',
+    parameters: { type: 'object', properties: {
+      name: { type: 'string', description: 'What they want to be called' },
+      role: { type: 'string', description: 'Role, level, company and how long there' },
+      proudest: { type: 'string' }, known_by: { type: 'string', description: 'Who above their manager knows their name' },
+      two_years: { type: 'string', description: 'Where they want to be in two years' }, putting_off: { type: 'string', description: 'What they keep putting off learning' } },
+      required: ['name'] } },
+  { type: 'function', name: 'save_todo', description: 'Add a concrete career step the person just committed to.',
+    parameters: { type: 'object', properties: { text: { type: 'string', description: 'The step, in a few words' }, due: { type: 'string', description: 'Short due label like "Due Fri", or empty' } }, required: ['text'] } },
+  { type: 'function', name: 'save_session_note', description: 'Save the note for this session when it ends.',
+    parameters: { type: 'object', properties: {
+      talked: { type: 'string', description: 'One sentence: what we talked about' },
+      decided: { type: 'string', description: 'One sentence: what they decided, or empty' },
+      promised: { type: 'string', description: 'One sentence: what they promised to do, or empty' },
+      summary: { type: 'string', description: 'One short sentence for their history list' },
+      about: { type: 'string', description: '3 to 6 sentences: everything worth remembering about this person, updating what you knew before' } },
+      required: ['talked', 'summary', 'about'] } },
+];
+const INTRO_Q = {
+  role: "What's your role, level and company, and how long have you been there?",
+  proudest: 'What are you proudest of this year, and what changed because of it?',
+  known_by: 'Who above your manager knows your name?',
+  two_years: 'Where do you want to be in two years?',
+  putting_off: "What's one thing you keep putting off learning?",
+};
+
+async function openLive(url) {
+  const uid = url.searchParams.get('uid');
+  if (!validUid(uid)) throw Object.assign(new Error('bad uid'), { code: 'bad_uid' });
+  if (!allowTurn(uid)) throw Object.assign(new Error('slow down'), { code: 'slow_down' });
+  const p = await person(uid);
+  const call = { startedAt: Date.now(), todos: [], note: null };
+  const note = memoryNote(p);
+  return {
+    instructions: SYSTEM + '\n' + VOICE_NOTES,
+    tools: LIVE_TOOLS,
+    kickoff: note || FIRST_SESSION,
+    endPrompt: END_PROMPT,
+    endTool: 'save_session_note',
+    async onTool(name, args) {
+      const q = await person(uid);
+      if (name === 'save_profile') {
+        if (args.name) q.name = String(args.name).slice(0, 60);
+        q.onboarded = true;
+        const intro = Object.fromEntries((q.intro || []).map((x) => [x.q, x.a]));
+        for (const [k, question] of Object.entries(INTRO_Q)) if (args[k]) intro[question] = String(args[k]).slice(0, 2000);
+        q.intro = Object.entries(intro).map(([qq, a]) => ({ q: qq, a }));
+        await memory.put(uid, q);
+        return { ok: true };
+      }
+      if (name === 'save_todo') {
+        if (args.text) call.todos.push({ id: randomUUID(), text: String(args.text).slice(0, 200), due: String(args.due || '').slice(0, 40), done: false });
+        return { ok: true };
+      }
+      if (name === 'save_session_note') { call.note = args; return { ok: true }; }
+      return { ok: false, error: 'unknown tool' };
+    },
+    async onEnd({ said }) {
+      const q = await person(uid);
+      const minutes = Math.max(1, Math.round((Date.now() - call.startedAt) / 60000));
+      let n = call.note;
+      if (!n && said.length > 1 && !MOCK && process.env.PLATFORM_API_TOKEN) {
+        // the model didn't write its note in time: have the platform write it from what the coach said
+        try {
+          const prompt = NOTE_PROMPT(q.summary) + '\n\nWhat the coach said in this session, in order:\n' + said.map((x) => `- ${x}`).join('\n');
+          const { greeting } = await coach.open(uid, q.name, prompt);
+          n = parseNote(greeting, q.summary);
+        } catch (err) { console.error('live note fallback', err.message); }
+      }
+      n = n || { talked: said.length > 1 ? 'A conversation with your coach.' : 'A short check-in.', summary: 'A short check-in.' };
+      const s = {
+        n: q.sessions.length + 1, at: call.startedAt, minutes,
+        talked: String(n.talked || ''), decided: String(n.decided || ''), promised: String(n.promised || ''),
+        summary: String(n.summary || n.talked || ''),
+        todos: call.todos.concat((n.todos || []).map((t) => ({ id: randomUUID(), text: String(t.text || ''), due: String(t.due || ''), done: false })).filter((t) => t.text)).slice(0, 5),
+      };
+      if (n.about) q.summary = String(n.about);
+      q.onboarded = true;
+      q.sessions.push(s);
+      await memory.put(uid, q);
+      return s;
+    },
+  };
+}
+
 // ---------------------------------------------------------------- app
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -113,7 +216,7 @@ const wrap = (fn) => (req, res) => fn(req, res).catch((err) => {
   if (!res.headersSent) res.status(502).json({ error: err.code || 'coach_unavailable' });
 });
 
-api.get('/config', (_req, res) => res.json({ tts: tts.enabled }));
+api.get('/config', (_req, res) => res.json({ tts: tts.enabled, live: !!LIVE_KEY }));
 if (tts.enabled) api.post('/tts', tts.handler);
 
 api.get('/state', wrap(async (req, res) => {
@@ -218,12 +321,13 @@ api.post('/todos/toggle', wrap(async (req, res) => {
 }));
 
 app.use(`${BASE}/api`, api);
-app.get(`${BASE}/healthz`, (_req, res) => res.json({ ok: true, mock: MOCK, memory: memory.kind, tts: tts.enabled ? tts.voice : 'browser' }));
-app.get(`${BASE}/voice.js`, (_req, res) => res.type('text/javascript').sendFile(join(here, '..', 'voice', 'voice.js')));
+app.get(`${BASE}/healthz`, (_req, res) => res.json({ ok: true, mock: MOCK, memory: memory.kind, voice: LIVE_KEY ? LIVE_MODEL : tts.enabled ? tts.voice : 'browser' }));
+for (const f of ['voice.js', 'live.js']) app.get(`${BASE}/${f}`, (_req, res) => res.type('text/javascript').sendFile(join(here, '..', 'voice', f)));
 app.use(BASE || '/', express.static(join(here, 'public'), { index: 'index.html' }));
 if (BASE) app.get('/', (_req, res) => res.redirect(BASE + '/'));
 
-app.listen(PORT, () => console.log(`career coach on :${PORT}${BASE}/ ${MOCK ? '(mock coach)' : '(agents-platform)'}, memory: ${memory.kind}`));
+const server = app.listen(PORT, () => console.log(`career coach on :${PORT}${BASE}/ ${MOCK ? '(mock coach)' : '(agents-platform)'}, memory: ${memory.kind}, voice: ${LIVE_KEY ? LIVE_MODEL + ' via OpenRouter' : 'browser'}`));
+if (LIVE_KEY) attachRealtime(server, { ws: wsLib, path: `${BASE}/api/live`, key: LIVE_KEY, model: LIVE_MODEL, voice: process.env.COACH_LIVE_VOICE || null, open: openLive });
 // Register the agent at boot, so the first call doesn't wait for it. A failure here is
 // logged and retried on the first call.
 if (!MOCK && coach.ensureAgent) coach.ensureAgent().catch((err) => console.error('agent setup failed (retried on first call):', err.message));

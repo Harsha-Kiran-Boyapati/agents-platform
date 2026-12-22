@@ -1,12 +1,13 @@
 // Career Coach front end. Voice first: the coach speaks, then listens; you just talk.
 // Typing is there as a fallback (keyboard button, or browsers that can't listen).
 import { createVoice } from './voice.js';
+import { createLive } from './live.js';
 
 const $ = (id) => document.getElementById(id);
 const API = new URL('api/', location.href.replace(/[^/]*$/, '')).pathname;
 const uid = localStorage.coachUid || (localStorage.coachUid = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)));
 let state = { name: '', onboarded: false, todos: [], sessions: [] };
-let config = { tts: false };
+let config = { tts: false, live: false };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 4000); };
@@ -102,7 +103,10 @@ function startDictation() {
   });
 }
 function stopDictation() { if (ob.dict) { ob.dict.stop(); ob.dict = null; } $('ob-mic').classList.remove('live'); }
-$('ob-begin').onclick = () => { voice.unlock(); ob.step = 0; obAsk(); };
+$('ob-begin').onclick = () => {
+  if (config.live) return startCall(); // the first session is the onboarding, spoken
+  voice.unlock(); ob.step = 0; obAsk();
+};
 $('ob-mic').onclick = () => { if (ob.dict) stopDictation(); else startDictation(); };
 $('ob-next').onclick = async () => {
   stopDictation();
@@ -180,7 +184,64 @@ async function send(text) {
 }
 onTurn = (text) => { if (call.on) send(text); };
 
+// ------------------------------------------------------------ live call (Gemini Live)
+let live = null;
+const LIVE_LABEL = { connecting: 'Connecting…', listening: 'Listening…', speaking: 'Coach is speaking', muted: 'Muted', idle: '', error: "Couldn't connect" };
+const ERRORS = {
+  mic_blocked: 'Allow the microphone in your browser settings to talk. You can type for now.',
+  no_mic: 'No microphone found. You can type for now.',
+  mic_failed: "The microphone didn't start. You can type for now.",
+  no_balance: 'The voice service is out of credit.',
+  no_access: "The voice service isn't enabled for this account yet.",
+  busy: 'The voice service is busy. Try again in a minute.',
+  slow_down: "Let's pause for a bit. You've hit this hour's limit.",
+  disconnected: 'The call dropped. Your note is saved up to here.',
+};
+function makeLive() {
+  live = createLive({
+    url: API + 'live?uid=' + encodeURIComponent(uid),
+    onState(s) {
+      $('orb').classList.toggle('speaking', s === 'speaking');
+      $('call-label').textContent = LIVE_LABEL[s] ?? '';
+      if (s !== 'speaking' && s !== 'listening') orbBars.forEach((b) => (b.style.height = '12px'));
+    },
+    onLevel(v) { orbBars.forEach((b, i) => (b.style.height = (10 + v * [30, 55, 70, 50, 32][i]) + 'px')); },
+    onCaption(text) { $('caption').textContent = text; },
+    onSaid(text) { $('caption').textContent = text; },
+    onHeard(text) { $('caption').textContent = `"${text}"`; },
+    onTool(name, args) { if (name === 'save_todo' && args.text) toast(`Added to your list: ${args.text}`); },
+    onError(e) {
+      if (ERRORS[e.code]) toast(ERRORS[e.code]);
+      if (/mic/.test(e.code)) { $('typebar').classList.add('on'); $('mute').classList.add('on'); }
+      if (e.code === 'disconnected' && call.on) endCall();
+    },
+  });
+}
+async function startLiveCall() {
+  if (!live) makeLive();
+  Object.assign(call, { on: true, t0: Date.now() });
+  call.n = (state.sessions?.length || 0) + 1;
+  $('mute').classList.remove('on'); $('typebar').classList.remove('on'); $('caption').textContent = '';
+  show('call');
+  call.timer = setInterval(tick, 1000); tick();
+  try { await live.start(); }
+  catch (e) {
+    call.on = false; clearInterval(call.timer);
+    $('call-label').textContent = "Couldn't reach your coach";
+    $('caption').textContent = ERRORS[e.code] || 'Check your connection and try again.';
+    setTimeout(() => { if (!call.on) show(state.onboarded ? 'home' : 'onboard'); }, 3500);
+  }
+}
+async function endLiveCall() {
+  call.on = false; clearInterval(call.timer);
+  $('call-label').textContent = 'Writing your note…'; $('caption').textContent = '';
+  const note = await live.end();
+  await load().catch(() => {});
+  if (note && note.n) { renderNote(note); show('note'); } else show('home');
+}
+
 async function startCall() {
+  if (config.live) return startLiveCall();
   voice.unlock(); voice.begin();
   Object.assign(call, { on: true, t0: Date.now() });
   $('mute').classList.remove('on');
@@ -201,6 +262,7 @@ async function startCall() {
 }
 async function endCall() {
   if (!call.on) return;
+  if (config.live) return endLiveCall();
   call.on = false; clearInterval(call.timer);
   if (call.ctrl) call.ctrl.abort();
   voice.end();
@@ -212,14 +274,22 @@ $('talk').onclick = startCall;
 $('hang').onclick = endCall;
 $('orb').onclick = () => {
   if (!call.on) return;
+  if (config.live) return live.interrupt();
   // tap to interrupt the coach, or to start listening again
   if (call.ctrl) call.ctrl.abort();
   voice.interrupt();
   if (!voice.muted) voice.listen();
 };
-$('mute').onclick = () => { voice.setMuted(!voice.muted); $('mute').classList.toggle('on', voice.muted); };
+$('mute').onclick = () => {
+  if (config.live) { live.setMuted(!live.muted); $('mute').classList.toggle('on', live.muted); return; }
+  voice.setMuted(!voice.muted); $('mute').classList.toggle('on', voice.muted);
+};
 $('kbd').onclick = () => { $('typebar').classList.toggle('on'); if ($('typebar').classList.contains('on')) $('typed').focus(); };
-const sendTyped = () => { const v = $('typed').value.trim(); if (!v || !call.on) return; $('typed').value = ''; send(v); };
+const sendTyped = () => {
+  const v = $('typed').value.trim(); if (!v || !call.on) return; $('typed').value = '';
+  if (config.live) { $('caption').textContent = `"${v}"`; return live.sendText(v); }
+  send(v);
+};
 $('send').onclick = sendTyped;
 $('typed').onkeydown = (e) => { if (e.key === 'Enter') sendTyped(); };
 
