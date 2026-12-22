@@ -1,5 +1,12 @@
 # HTTPS in front of the API. Caddy obtains and renews the certificate itself.
 {$PLATFORM_DOMAIN} {
+	# Agent memory (services/memstore). The prefix is stripped, so a client's base
+	# URL is https://<domain>/memstore and its paths stay /v1/memory_stores/...,
+	# which is what Anthropic's SDKs send. Before the API's catch-all below.
+	handle_path /memstore/* {
+		reverse_proxy memstore:8080
+	}
+
 	# No `encode`: compressing text/event-stream buffers it, and the session
 	# stream would arrive in bursts instead of as it happens.
 	reverse_proxy api:8080 {

@@ -21,3 +21,16 @@ def test_every_service_comes_back_after_a_reboot():
     assert {"postgres", "temporal", "api", "worker"} <= set(services)
     missing = [n for n, body in services.items() if "restart:" not in body]
     assert not missing, f"no restart policy: {missing}"
+
+
+def test_memstore_is_private_and_backed_up():
+    """Memory lives in its own database on the shared server: it must be reachable
+    only through Caddy, and the nightly dump must cover that database too, or the
+    backups look complete while missing every agent's memory."""
+    services = _services()
+    mem = services["memstore"]
+    assert "127.0.0.1:" in mem, "memstore's port must be bound to loopback"
+    assert "@postgres:5432/memstore" in mem
+    assert "pg_dump -h postgres -U platform memstore" in services["backup"]
+    caddy = (COMPOSE.parent / "deploy" / "Caddyfile").read_text()
+    assert "handle_path /memstore/*" in caddy and "reverse_proxy memstore:8080" in caddy

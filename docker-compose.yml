@@ -125,12 +125,41 @@ services:
     # the same image; only the process differs
     command: ["python", "-m", "harness.worker"]
 
+  memstore:
+    # Agent memory as a service (services/memstore): a separate Node process with
+    # an API shaped like Anthropic's memory stores. It shares the Postgres server
+    # but keeps its own database, `memstore`, which it creates on first boot -- the
+    # platform's schema already has an `api_keys` table, so one database would
+    # mean two meanings for one name. Caddy serves it at /memstore.
+    build: ./services/memstore
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://platform:${POSTGRES_PASSWORD:-platform}@postgres:5432/memstore
+      # signs the short-lived per-store tokens; rotating it revokes them all
+      TOKEN_SECRET: ${MEMSTORE_TOKEN_SECRET:?set MEMSTORE_TOKEN_SECRET (32+ chars, e.g. openssl rand -hex 32)}
+      # guards /memstore/admin, where orgs and their API keys are made
+      ADMIN_TOKEN: ${MEMSTORE_ADMIN_TOKEN:?set MEMSTORE_ADMIN_TOKEN}
+      MAX_MEMORY_BYTES: ${MEMSTORE_MAX_MEMORY_BYTES:-262144}
+      KEEP_VERSIONS: ${MEMSTORE_KEEP_VERSIONS:-3}
+    ports:
+      # loopback only, like the API: Caddy is the public face
+      - "127.0.0.1:${MEMSTORE_PORT:-8090}:8080"
+    restart: unless-stopped
+    healthcheck:
+      # node:22-slim has no curl
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
   # ---- the `prod` profile: what a public machine needs and a laptop does not
 
   caddy:
     image: caddy:2
     profiles: ["prod"]
-    depends_on: [api]
+    depends_on: [api, memstore]
     environment:
       # Not `:?` -- compose interpolates every service whatever the profile, so a
       # required variable here would break a plain local `docker compose up`.
@@ -156,6 +185,9 @@ services:
       # taken before that is a valid, empty, useless file
       api:
         condition: service_healthy
+      # likewise: memstore creates its database on boot
+      memstore:
+        condition: service_healthy
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:-platform}
     volumes:
@@ -170,6 +202,10 @@ services:
           f=/backups/platform-$$(date -u +%Y%m%dT%H%M%SZ).sql.gz
           pg_dump -h postgres -U platform platform | gzip > "$$f.tmp" && mv "$$f.tmp" "$$f" && echo "backup: $$f"
           ls -1t /backups/platform-*.sql.gz | tail -n +8 | xargs -r rm -f
+          # agent memory lives in its own database, so it needs its own dump
+          m=/backups/memstore-$$(date -u +%Y%m%dT%H%M%SZ).sql.gz
+          pg_dump -h postgres -U platform memstore | gzip > "$$m.tmp" && mv "$$m.tmp" "$$m" && echo "backup: $$m"
+          ls -1t /backups/memstore-*.sql.gz | tail -n +8 | xargs -r rm -f
           sleep 86400
         done
     restart: unless-stopped
