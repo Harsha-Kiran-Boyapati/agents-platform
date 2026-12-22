@@ -116,16 +116,10 @@ A separate service for agents' long-term memory, served at `/memstore` on the sa
 Its HTTP API is shaped like Anthropic's memory stores, so their SDKs work with
 `baseURL: https://<domain>/memstore`. It runs in compose next to the API, on the same
 Postgres server in its own `memstore` database (created on first boot, dumped nightly
-with the rest). It needs two more secrets in the server's `.env`:
-
-```bash
-MEMSTORE_TOKEN_SECRET=$(openssl rand -hex 32)   # signs short-lived per-store tokens
-MEMSTORE_ADMIN_TOKEN=$(openssl rand -hex 24)    # creates orgs and their API keys
-```
-
-Then make an org and its key once:
-`curl -X POST https://<domain>/memstore/admin/orgs -H "authorization: Bearer $MEMSTORE_ADMIN_TOKEN" -H 'content-type: application/json' -d '{"name":"apps"}'`.
-API and tests: [services/memstore/README.md](services/memstore/README.md).
+with the rest). It has no keys of its own: the admin token and the invite keys (and
+Google logins) that work on `/v1` work on `/memstore`, read from the platform's own
+tables, so it needs no new secrets. Each owner sees only their own stores; the admin
+sees all of them. API and tests: [services/memstore/README.md](services/memstore/README.md).
 
 To ship a change: `deploy/deploy.sh` (it deploys what is committed).
 

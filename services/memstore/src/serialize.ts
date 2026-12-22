@@ -8,6 +8,7 @@ export function storeOut(r: any) {
     type: 'memory_store' as const,
     id: r.id,
     name: r.name,
+    owner: r.owner, // extension: the platform key id that owns it, or 'admin'
     created_at: iso(r.created_at),
     updated_at: iso(r.updated_at),
     archived_at: iso(r.archived_at),

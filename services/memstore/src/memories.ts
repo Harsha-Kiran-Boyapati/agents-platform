@@ -1,5 +1,5 @@
 import type { Client } from './db.ts';
-import type { Principal } from './auth.ts';
+import { actorOf, type Principal } from './auth.ts';
 import type { Config } from './config.ts';
 import { ApiError, badRequest, notFound } from './errors.ts';
 import { newId, sha256Hex } from './ids.ts';
@@ -50,7 +50,6 @@ export function validateContent(cfg: Config, raw: unknown): string {
   return raw;
 }
 
-const actor = (p: Principal) => ({ type: 'api_actor', api_key_id: p.apiKeyId });
 
 async function nextSequence(c: Client, storeId: string, memoryDelta: number): Promise<number> {
   const { rows } = await c.query(
@@ -71,7 +70,7 @@ async function insertVersion(c: Client, p: Principal, v: {
        (id, store_id, memory_id, version, sequence, operation, path, content, content_sha256, content_size_bytes, created_by, api_key_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
     [id, v.storeId, v.memoryId, v.version, v.sequence, v.operation, v.path, v.content, v.sha, v.size,
-      JSON.stringify(actor(p)), p.apiKeyId],
+      JSON.stringify(actorOf(p)), actorOf(p).api_key_id],
   );
   return rows[0];
 }

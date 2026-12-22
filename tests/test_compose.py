@@ -31,6 +31,8 @@ def test_memstore_is_private_and_backed_up():
     mem = services["memstore"]
     assert "127.0.0.1:" in mem, "memstore's port must be bound to loopback"
     assert "@postgres:5432/memstore" in mem
+    # one set of credentials: the platform's keys, not a second admin token
+    assert "PLATFORM_API_TOKEN" in mem and "MEMSTORE_ADMIN_TOKEN" not in mem
     assert "pg_dump -h postgres -U platform memstore" in services["backup"]
     caddy = (COMPOSE.parent / "deploy" / "Caddyfile").read_text()
     assert "handle_path /memstore/*" in caddy and "reverse_proxy memstore:8080" in caddy

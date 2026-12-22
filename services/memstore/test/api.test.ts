@@ -25,14 +25,39 @@ test('auth: missing, wrong and revoked keys are rejected with Anthropic-style er
   assert.equal(none.body.type, 'error');
   assert.equal(none.body.error.type, 'authentication_error');
   assert.match(none.body.request_id, /^req_/);
-  assert.equal((await t.req('GET', '/v1/memory_stores', undefined, 'msk_nope')).status, 401);
+  assert.equal((await t.req('GET', '/v1/memory_stores', undefined, 'plat_nope')).status, 401);
+  assert.equal((await t.req('GET', '/v1/memory_stores', undefined, 'something-else')).status, 401);
 
-  const k = await t.req('POST', `/admin/orgs/${t.orgId}/api_keys`, { name: 'temp' }, 'admin-test-token');
-  assert.equal(k.status, 200);
-  assert.equal((await t.req('GET', '/v1/memory_stores', undefined, k.body.key)).status, 200);
-  await t.req('POST', `/admin/api_keys/${k.body.id}/revoke`, {}, 'admin-test-token');
-  assert.equal((await t.req('GET', '/v1/memory_stores', undefined, k.body.key)).status, 401);
-  assert.equal((await t.req('POST', '/admin/orgs', { name: 'x' }, 'wrong')).status, 401);
+  const k = await t.newKey();
+  assert.equal((await t.req('GET', '/v1/memory_stores', undefined, k.secret)).status, 200);
+  await t.revokeKey(k.id);
+  assert.equal((await t.req('GET', '/v1/memory_stores', undefined, k.secret)).status, 401);
+});
+
+test('auth: the platform token, Bearer, the UI cookie and Google logins all work', async () => {
+  const s = await newStore('mine');
+  const bearer = await fetch(`${t.base}/v1/memory_stores/${s.id}`, { headers: { authorization: `Bearer ${t.key}` } });
+  assert.equal(bearer.status, 200);
+  const cookie = await fetch(`${t.base}/v1/memory_stores/${s.id}`, { headers: { cookie: `a=b; platform_token=${t.key}` } });
+  assert.equal(cookie.status, 200);
+
+  const login = await t.newLogin({ keyId: t.keyId });
+  assert.equal((await t.req('GET', `/v1/memory_stores/${s.id}`, undefined, login)).status, 200);
+  const expired = await t.newLogin({ keyId: t.keyId }, -1);
+  assert.equal((await t.req('GET', `/v1/memory_stores/${s.id}`, undefined, expired)).status, 401);
+
+  // The admin, by token or by an admin email's login, reaches every store and lists them all.
+  const admin = await t.req('GET', `/v1/memory_stores/${s.id}`, undefined, 'platform-admin-token-for-tests');
+  assert.equal(admin.status, 200);
+  assert.equal(admin.body.owner, t.keyId);
+  const adminLogin = await t.newLogin({ adminEmail: 'HK@example.com' });
+  const all = await t.req('GET', '/v1/memory_stores?limit=100', undefined, adminLogin);
+  assert.ok(all.body.data.some((x: any) => x.id === s.id));
+  const notAdmin = await t.newLogin({ adminEmail: 'someone@example.com' });
+  assert.equal((await t.req('GET', '/v1/memory_stores', undefined, notAdmin)).status, 401);
+
+  const own = await t.req('POST', '/v1/memory_stores', { name: 'admin store' }, 'platform-admin-token-for-tests');
+  assert.equal(own.body.owner, 'admin');
 });
 
 test('stores: create, retrieve, rename, list with paging, archive, delete', async () => {
@@ -74,12 +99,17 @@ test('stores: create, retrieve, rename, list with paging, archive, delete', asyn
   assert.equal((await t.req('GET', `/v1/memory_stores/${s.id}`)).status, 404);
 });
 
-test('orgs are isolated from each other', async () => {
+test("owners can't see each other's stores", async () => {
   const s = await newStore();
-  const other = await t.newOrg();
-  const r = await t.req('GET', `/v1/memory_stores/${s.id}`, undefined, other.key);
+  const other = await t.newKey();
+  const r = await t.req('GET', `/v1/memory_stores/${s.id}`, undefined, other.secret);
   assert.equal(r.status, 404);
   assert.equal(r.body.error.type, 'not_found_error');
+  const list = await t.req('GET', '/v1/memory_stores?limit=100', undefined, other.secret);
+  assert.equal(list.body.data.length, 0);
+  assert.equal((await t.req('DELETE', `/v1/memory_stores/${s.id}`, undefined, other.secret)).status, 404);
+  const w = await t.req('POST', `/v1/memory_stores/${s.id}/memories`, { path: '/x.md', content: 'x' }, other.secret);
+  assert.equal(w.status, 404);
 });
 
 test('memories: create, read, update with preconditions, rename keeps the ID', async () => {
@@ -309,6 +339,19 @@ test('scoped tokens: limited to one store, read-only enforced, expire', async ()
   assert.equal(exp.status, 401);
   assert.match(exp.body.error.message, /expired/);
   assert.equal((await t.req('POST', `/v1/memory_stores/${s.id}/tokens`, { expires_in: 99999 })).status, 400);
+
+  // Revoking the platform key that minted a token kills the token.
+  const k = await t.newKey();
+  const ks = (await t.req('POST', '/v1/memory_stores', { name: 'k' }, k.secret)).body;
+  const kt = (await t.req('POST', `/v1/memory_stores/${ks.id}/tokens`, {}, k.secret)).body.token;
+  assert.equal((await t.req('GET', `/v1/memory_stores/${ks.id}`, undefined, kt)).status, 200);
+  await t.revokeKey(k.id);
+  assert.equal((await t.req('GET', `/v1/memory_stores/${ks.id}`, undefined, kt)).status, 401);
+
+  // An admin-minted token for someone's store reaches that store only.
+  const at = (await t.req('POST', `/v1/memory_stores/${s.id}/tokens`, { access: 'read_only' }, 'platform-admin-token-for-tests')).body.token;
+  assert.equal((await t.req('GET', `/v1/memory_stores/${s.id}`, undefined, at)).status, 200);
+  assert.equal((await t.req('GET', `/v1/memory_stores/${other.id}`, undefined, at)).status, 403);
 });
 
 test('concurrency: of 20 writers holding the same version, exactly one wins', async () => {

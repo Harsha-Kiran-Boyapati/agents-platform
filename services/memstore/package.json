@@ -4,11 +4,12 @@
   "description": "Hosted memory store for agents, API-compatible with Anthropic's Managed Agents memory stores",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "start": "node src/server.ts",
     "migrate": "node scripts/migrate.ts",
-    "create-org": "node scripts/create-org.ts",
     "typecheck": "node node_modules/typescript/bin/tsc -p .",
     "test": "node --test --test-concurrency=1 test/*.test.ts"
   },

@@ -128,19 +128,21 @@ services:
   memstore:
     # Agent memory as a service (services/memstore): a separate Node process with
     # an API shaped like Anthropic's memory stores. It shares the Postgres server
-    # but keeps its own database, `memstore`, which it creates on first boot -- the
-    # platform's schema already has an `api_keys` table, so one database would
-    # mean two meanings for one name. Caddy serves it at /memstore.
+    # but keeps its own database, `memstore`, which it creates on first boot.
+    # It has no keys of its own: it reads the platform's invite keys and logins,
+    # read-only, so the same credential works on /v1 and /memstore, and revoking a
+    # key revokes both. Caddy serves it at /memstore.
     build: ./services/memstore
     depends_on:
-      postgres:
+      # the API, not just Postgres: it creates the api_keys and logins tables on boot
+      api:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://platform:${POSTGRES_PASSWORD:-platform}@postgres:5432/memstore
-      # signs the short-lived per-store tokens; rotating it revokes them all
-      TOKEN_SECRET: ${MEMSTORE_TOKEN_SECRET:?set MEMSTORE_TOKEN_SECRET (32+ chars, e.g. openssl rand -hex 32)}
-      # guards /memstore/admin, where orgs and their API keys are made
-      ADMIN_TOKEN: ${MEMSTORE_ADMIN_TOKEN:?set MEMSTORE_ADMIN_TOKEN}
+      PLATFORM_DATABASE_URL: postgresql://platform:${POSTGRES_PASSWORD:-platform}@postgres:5432/platform
+      # the admin; it also seeds the key that signs short-lived per-store tokens
+      PLATFORM_API_TOKEN: ${PLATFORM_API_TOKEN:?set a token; an open /v1 is an open tap on the provider account}
+      PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:-}
       MAX_MEMORY_BYTES: ${MEMSTORE_MAX_MEMORY_BYTES:-262144}
       KEEP_VERSIONS: ${MEMSTORE_KEEP_VERSIONS:-3}
     ports:

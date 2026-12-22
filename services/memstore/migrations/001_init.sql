@@ -1,22 +1,9 @@
-CREATE TABLE orgs (
-  id          text PRIMARY KEY,
-  name        text NOT NULL,
-  created_at  timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE TABLE api_keys (
-  id          text PRIMARY KEY,
-  org_id      text NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
-  name        text NOT NULL DEFAULT '',
-  key_hash    text NOT NULL UNIQUE,      -- sha256 hex of the full key
-  key_hint    text NOT NULL,             -- last 4 chars, for display
-  created_at  timestamptz NOT NULL DEFAULT now(),
-  revoked_at  timestamptz
-);
+-- Owners are the platform's: an invite key id (key_...) or 'admin'. The keys
+-- themselves live in the platform's database and are only read from here.
 
 CREATE TABLE memory_stores (
   id             text PRIMARY KEY,
-  org_id         text NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  owner          text NOT NULL,
   name           text NOT NULL,
   created_at     timestamptz NOT NULL DEFAULT now(),
   updated_at     timestamptz NOT NULL DEFAULT now(),
@@ -24,7 +11,8 @@ CREATE TABLE memory_stores (
   last_sequence  bigint NOT NULL DEFAULT 0,   -- ticks on every memory write in the store
   memory_count   integer NOT NULL DEFAULT 0
 );
-CREATE INDEX memory_stores_org_created ON memory_stores (org_id, created_at DESC, id DESC);
+CREATE INDEX memory_stores_owner_created ON memory_stores (owner, created_at DESC, id DESC);
+CREATE INDEX memory_stores_created ON memory_stores (created_at DESC, id DESC);
 
 -- The live head of each memory. Deleting a memory removes its row; its versions stay.
 CREATE TABLE memories (

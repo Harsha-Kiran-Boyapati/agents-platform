@@ -1,9 +1,8 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
-import { timingSafeEqual } from 'node:crypto';
 import type { Config } from './config.ts';
 import { tx, type Pool } from './db.ts';
 import { ApiError, badRequest, errorBody, newRequestId, notFound } from './errors.ts';
-import { authenticate, createApiKey, credentialFrom, mintToken, requireOrgKey, type Access } from './auth.ts';
+import { actorOf, authenticate, credentialFrom, mintToken, requireFullKey, type Access } from './auth.ts';
 import { newId } from './ids.ts';
 import { validatePath, validatePrefix } from './paths.ts';
 import { decodeCursor, encodeCursor, parseLimit, parseTime, parseView } from './cursor.ts';
@@ -24,7 +23,8 @@ function bool(raw: unknown): boolean {
   return raw === 'true' || raw === '1';
 }
 
-export function buildApp(cfg: Config, pool: Pool): FastifyInstance {
+/** `pool` is the memory store's database; `platform` is the platform's, read for keys and logins. */
+export function buildApp(cfg: Config, pool: Pool, platform: Pool): FastifyInstance {
   const app = Fastify({
     logger: process.env.NODE_ENV === 'test' ? false : { level: process.env.LOG_LEVEL ?? 'info' },
     // JSON escaping can grow content up to 6x; the byte cap on content itself is checked after parsing.
@@ -59,7 +59,7 @@ export function buildApp(cfg: Config, pool: Pool): FastifyInstance {
   });
 
   const auth = async (req: FastifyRequest) => {
-    req.principal = await authenticate(pool, cfg.tokenSecret, credentialFrom(req));
+    req.principal = await authenticate(cfg, platform, credentialFrom(req));
   };
 
   // ---------------------------------------------------------------- memory stores
@@ -68,32 +68,33 @@ export function buildApp(cfg: Config, pool: Pool): FastifyInstance {
 
     v1.post('/v1/memory_stores', async (req) => {
       const p = req.principal!;
-      requireOrgKey(p);
+      requireFullKey(p);
       const body = (req.body ?? {}) as B;
       const name = validateName(body.name);
       const { rows } = await pool.query(
-        'INSERT INTO memory_stores (id, org_id, name) VALUES ($1,$2,$3) RETURNING *',
-        [newId('memstore'), p.orgId, name],
+        'INSERT INTO memory_stores (id, owner, name) VALUES ($1,$2,$3) RETURNING *',
+        [newId('memstore'), p.owner, name],
       );
       return storeOut(rows[0]);
     });
 
     v1.get('/v1/memory_stores', async (req) => {
       const p = req.principal!;
-      requireOrgKey(p);
+      requireFullKey(p);
       const q = req.query as Q;
       const limit = parseLimit(q.limit, 'basic');
       const cur = decodeCursor<{ t: string; id: string }>(q.page);
       const gte = parseTime(q['created_at[gte]'], 'created_at[gte]');
       const lte = parseTime(q['created_at[lte]'], 'created_at[lte]');
       const { rows } = await pool.query(
-        `SELECT * FROM memory_stores WHERE org_id = $1
+        `SELECT * FROM memory_stores WHERE ($8::boolean OR owner = $1)
            AND ($2::boolean OR archived_at IS NULL)
            AND ($3::timestamptz IS NULL OR created_at >= $3)
            AND ($4::timestamptz IS NULL OR created_at <= $4)
            AND ($5::timestamptz IS NULL OR (created_at, id) < ($5, $6))
          ORDER BY created_at DESC, id DESC LIMIT $7`,
-        [p.orgId, bool(q.include_archived), gte, lte, cur?.t ?? null, cur?.id ?? null, limit + 1],
+        // the admin sees every store, as on the platform; everyone else only their own
+        [p.owner, bool(q.include_archived), gte, lte, cur?.t ?? null, cur?.id ?? null, limit + 1, p.admin],
       );
       const more = rows.length > limit;
       const page = rows.slice(0, limit);
@@ -116,7 +117,7 @@ export function buildApp(cfg: Config, pool: Pool): FastifyInstance {
 
     v1.post('/v1/memory_stores/:store', async (req) => {
       const p = req.principal!;
-      requireOrgKey(p);
+      requireFullKey(p);
       const { store } = req.params as { store: string };
       const body = (req.body ?? {}) as B;
       return tx(pool, async (c) => {
@@ -133,7 +134,7 @@ export function buildApp(cfg: Config, pool: Pool): FastifyInstance {
 
     v1.post('/v1/memory_stores/:store/archive', async (req) => {
       const p = req.principal!;
-      requireOrgKey(p);
+      requireFullKey(p);
       const { store } = req.params as { store: string };
       return tx(pool, async (c) => {
         const s = await loadStore(c, p, store, { write: true, lock: true });
@@ -148,9 +149,10 @@ export function buildApp(cfg: Config, pool: Pool): FastifyInstance {
 
     v1.delete('/v1/memory_stores/:store', async (req) => {
       const p = req.principal!;
-      requireOrgKey(p);
+      requireFullKey(p);
       const { store } = req.params as { store: string };
-      const { rowCount } = await pool.query('DELETE FROM memory_stores WHERE id = $1 AND org_id = $2', [store, p.orgId]);
+      const { rowCount } = await pool.query(
+        'DELETE FROM memory_stores WHERE id = $1 AND ($2::boolean OR owner = $3)', [store, p.admin, p.owner]);
       if (!rowCount) throw notFound('memory store');
       return { type: 'memory_store_deleted', id: store };
     });
@@ -158,7 +160,7 @@ export function buildApp(cfg: Config, pool: Pool): FastifyInstance {
     // Extension: mint a short-lived token that reaches only this store.
     v1.post('/v1/memory_stores/:store/tokens', async (req) => {
       const p = req.principal!;
-      requireOrgKey(p);
+      requireFullKey(p);
       const { store } = req.params as { store: string };
       const body = (req.body ?? {}) as B;
       const access = (body.access ?? 'read_write') as Access;
@@ -168,15 +170,16 @@ export function buildApp(cfg: Config, pool: Pool): FastifyInstance {
         throw badRequest(`expires_in must be an integer from 1 to ${cfg.maxTokenTtlSeconds} seconds`);
       }
       const c = await pool.connect();
+      let owner: string;
       try {
-        await loadStore(c, p, store, { write: false });
+        owner = (await loadStore(c, p, store, { write: false })).owner;
       } finally {
         c.release();
       }
       const exp = Math.floor(Date.now() / 1000) + (ttl as number);
       return {
         type: 'memory_store_token',
-        token: mintToken(cfg.tokenSecret, { org: p.orgId, kid: p.apiKeyId, store, acc: access, exp }),
+        token: mintToken(cfg, { own: owner, by: p.by, store, acc: access, exp }),
         memory_store_id: store,
         access,
         expires_at: new Date(exp * 1000).toISOString(),
@@ -378,60 +381,10 @@ export function buildApp(cfg: Config, pool: Pool): FastifyInstance {
         const { rows: out } = await c.query(
           `UPDATE memory_versions SET content = NULL, content_sha256 = NULL, content_size_bytes = NULL, path = NULL,
              redacted_at = now(), redacted_by = $2 WHERE id = $1 RETURNING *`,
-          [version, JSON.stringify({ type: 'api_actor', api_key_id: p.apiKeyId })],
+          [version, JSON.stringify(actorOf(p))],
         );
         return versionOut(out[0], 'basic');
       });
-    });
-  });
-
-  // ---------------------------------------------------------------- admin (orgs and API keys)
-  app.register(async (admin) => {
-    admin.addHook('preHandler', async (req) => {
-      const given = Buffer.from(credentialFrom(req) ?? '');
-      const want = Buffer.from(cfg.adminToken);
-      if (!cfg.adminToken || given.length !== want.length || !timingSafeEqual(given, want)) {
-        throw new ApiError('authentication_error', 'invalid admin token');
-      }
-    });
-
-    const keyOut = (r: any, key?: string) => ({
-      type: 'api_key', id: r.id, org_id: r.org_id, name: r.name, key_hint: r.key_hint,
-      created_at: new Date(r.created_at).toISOString(), revoked_at: r.revoked_at ? new Date(r.revoked_at).toISOString() : null,
-      ...(key ? { key } : {}),
-    });
-
-    admin.post('/admin/orgs', async (req) => {
-      const name = validateName(((req.body ?? {}) as B).name);
-      const { rows } = await pool.query('INSERT INTO orgs (id, name) VALUES ($1,$2) RETURNING *', [newId('org'), name]);
-      const { key, record } = await createApiKey(pool, rows[0].id, 'default');
-      return {
-        org: { type: 'org', id: rows[0].id, name: rows[0].name, created_at: new Date(rows[0].created_at).toISOString() },
-        api_key: keyOut(record, key),
-      };
-    });
-
-    admin.post('/admin/orgs/:org/api_keys', async (req) => {
-      const { org } = req.params as { org: string };
-      const body = (req.body ?? {}) as B;
-      const exists = await pool.query('SELECT 1 FROM orgs WHERE id = $1', [org]);
-      if (!exists.rows.length) throw notFound('org');
-      const { key, record } = await createApiKey(pool, org, typeof body.name === 'string' ? body.name : '');
-      return keyOut(record, key);
-    });
-
-    admin.get('/admin/orgs/:org/api_keys', async (req) => {
-      const { org } = req.params as { org: string };
-      const { rows } = await pool.query('SELECT * FROM api_keys WHERE org_id = $1 ORDER BY created_at', [org]);
-      return { data: rows.map((r) => keyOut(r)) };
-    });
-
-    admin.post('/admin/api_keys/:key/revoke', async (req) => {
-      const { key } = req.params as { key: string };
-      const { rows } = await pool.query(
-        'UPDATE api_keys SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1 RETURNING *', [key]);
-      if (!rows.length) throw notFound('API key');
-      return keyOut(rows[0]);
     });
   });
 

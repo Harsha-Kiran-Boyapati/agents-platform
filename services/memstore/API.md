@@ -6,15 +6,22 @@ Anything marked **ext** is ours, not Anthropic's.
 
 ## Auth
 
-Send `x-api-key: <key>` or `Authorization: Bearer <key>`. `anthropic-version` / `anthropic-beta` headers are accepted and ignored.
+The memory store has no keys of its own: it accepts the platform's. Send the credential as
+`x-api-key: <key>` (what Anthropic's SDKs send), `Authorization: Bearer <key>`, or the platform UI's
+`platform_token` cookie. `anthropic-version` / `anthropic-beta` headers are accepted and ignored.
 
-- **Org API key** (`msk_…`): reaches every store in its org. Created through `/admin` (below).
+- **Platform admin token** (`PLATFORM_API_TOKEN`): the admin. Reaches and lists every store.
+- **Invite key** (`plat_…`) or **Google login** (`sess_…`): that person. They see only the stores they
+  created; anyone else's store is a 404. A login for an address in `PLATFORM_ADMIN_EMAILS` is the admin.
 - **Scoped token** (`mst_…`, **ext**): reaches one store, `read_only` or `read_write`, expires in at most 1 hour.
-  Revoking the org key that minted it kills it too.
+  Revoking the key that minted it kills it too, and rotating `PLATFORM_API_TOKEN` kills them all.
+
+Keys are checked against the platform's own `api_keys` and `logins` tables on every request, so revoking
+a key on the platform revokes it here at once.
 
 ## Objects
 
-**memory_store** — `{type, id: "memstore_…", name, created_at, updated_at, archived_at, last_sequence (ext)}`.
+**memory_store** — `{type, id: "memstore_…", name, owner (ext: platform key id or "admin"), created_at, updated_at, archived_at, last_sequence (ext)}`.
 No `description` or `metadata`: what a store is for is the customer's business.
 
 **memory** — `{type, id: "mem_…", memory_store_id, path, content, content_sha256, content_size_bytes, memory_version_id, version (ext), created_at, updated_at}`.
@@ -36,8 +43,8 @@ Lists return `{data: [...], next_page: string|null}`; pass `next_page` back as `
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/v1/memory_stores` | `{name}` (1–255 chars). Org key only. |
-| GET | `/v1/memory_stores` | `include_archived`, `created_at[gte]`, `created_at[lte]`, `limit`, `page`. Newest first. |
+| POST | `/v1/memory_stores` | `{name}` (1–255 chars). Owned by the caller. Not with a scoped token. |
+| GET | `/v1/memory_stores` | Yours (all, for the admin). `include_archived`, `created_at[gte]`, `created_at[lte]`, `limit`, `page`. Newest first. |
 | GET | `/v1/memory_stores/{id}` | |
 | POST | `/v1/memory_stores/{id}` | Update `{name}`. |
 | POST | `/v1/memory_stores/{id}/archive` | One way. Archived: no creates/updates; reads, deletes, redaction still work. |
@@ -72,16 +79,5 @@ Every write in a store takes the next `sequence` (gapless, per store); the store
 To sync: remember a sequence, then call
 `GET /v1/memory_stores/{id}/memory_versions?order=asc&sequence[gt]=N`. Older versions of a memory may have been
 pruned, but its newest change is always there.
-
-## Admin (ext)
-
-`Authorization: Bearer $ADMIN_TOKEN`.
-
-| Method | Path | |
-|---|---|---|
-| POST | `/admin/orgs` | `{name}` → `{org, api_key}`; the key is shown once |
-| POST | `/admin/orgs/{org}/api_keys` | `{name}` → new key |
-| GET | `/admin/orgs/{org}/api_keys` | |
-| POST | `/admin/api_keys/{key}/revoke` | |
 
 Not in v1: atomic multi-memory writes, the agent-side filesystem mount, session/user actors.
