@@ -125,12 +125,42 @@ services:
     # the same image; only the process differs
     command: ["python", "-m", "harness.worker"]
 
+  # Log It (apps/logit): the voice logger at /log, a sequential log you talk to. A product
+  # like Builder: it asks the platform who is signed in (GET /v1/me with the same cookie),
+  # keeps its entries in the platform's Postgres under its own schema, `logit` (so the
+  # nightly backup covers them), and writes down what was meant through OpenRouter with the
+  # platform's key. Built from ./apps so the shared voice module (apps/voice) comes along.
+  logit:
+    build:
+      context: ./apps
+      dockerfile: logit/Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://platform:${POSTGRES_PASSWORD:-platform}@postgres:5432/platform
+      PLATFORM_URL: http://api:8080
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?required}
+      LOGIT_MODEL: ${LOGIT_MODEL:-anthropic/claude-haiku-5.5}
+      LOGIT_AI: ${LOGIT_AI:-1}
+      LOGIT_QUESTIONS_PER_DAY: ${LOGIT_QUESTIONS_PER_DAY:-5}
+      LOGIT_SEAL_AFTER_MS: ${LOGIT_SEAL_AFTER_MS:-120000}
+    ports:
+      # loopback only, like the API: Caddy is the public face
+      - "127.0.0.1:${LOGIT_PORT:-3200}:3000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/log/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
   # ---- the `prod` profile: what a public machine needs and a laptop does not
 
   caddy:
     image: caddy:2
     profiles: ["prod"]
-    depends_on: [api]
+    depends_on: [api, logit]
     environment:
       # Not `:?` -- compose interpolates every service whatever the profile, so a
       # required variable here would break a plain local `docker compose up`.

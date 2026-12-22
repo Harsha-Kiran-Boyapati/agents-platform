@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17120D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Log It">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Log It</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Cormorant+SC:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #17120D; --card: #211A12; --edge: #3A2F22; --ink: #E9DFC9; --dim: #B8AC94; --faint: #A89C84;
+    --brass: #C9A86A; --green: #1E6B5F; --green-hi: #2E8E7D; --green-lo: #164F46; --green-card: #1B221C; --mint: #8CCBB9;
+    --danger: #E4877C;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
+  body { display: flex; flex-direction: column; font: 18px/1.4 'EB Garamond', Georgia, serif; overscroll-behavior: none; }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { background: none; border: 0; cursor: pointer; padding: 0; }
+  .sc { font-family: 'Cormorant SC', 'EB Garamond', serif; letter-spacing: .1em; }
+  header { display: flex; align-items: center; gap: 4px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px 20px;
+    border-bottom: 1px solid rgba(214,190,150,.22); }
+  header h1 { margin: 0; flex: 1; font-weight: 500; font-size: 22px; }
+  header h1 small { display: block; font-family: 'EB Garamond', serif; letter-spacing: 0; font-style: italic; font-size: 14px; color: var(--faint); }
+  .icon { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; color: var(--brass); }
+  .icon:hover, .icon:focus-visible { background: var(--card); }
+  .icon svg { width: 21px; height: 21px; }
+  #searchbar { display: none; padding: 10px 20px; border-bottom: 1px solid rgba(214,190,150,.22); gap: 8px; align-items: center; }
+  #searchbar.on { display: flex; }
+  #q { flex: 1; min-width: 0; background: var(--card); border: 1px solid var(--edge); border-radius: 22px; padding: 9px 16px; outline: none; font-size: 18px; }
+  #q:focus { border-color: var(--green-hi); }
+  #menu { display: none; position: absolute; right: 12px; top: calc(60px + env(safe-area-inset-top)); background: var(--card);
+    border: 1px solid var(--edge); border-radius: 14px; padding: 6px; z-index: 5; min-width: 220px; }
+  #menu.on { display: block; }
+  #menu button, #menu label { display: block; width: 100%; text-align: left; padding: 10px 12px; border-radius: 8px; font-size: 17px; }
+  #menu button:hover { background: var(--edge); }
+  #menu select { background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; padding: 2px 4px; font-size: 15px; }
+  main { flex: 1; overflow-y: auto; padding: 8px 16px 16px; -webkit-overflow-scrolling: touch; }
+  .more { display: block; margin: 10px auto; color: var(--faint); font-style: italic; padding: 8px 12px; border-radius: 10px; }
+  .day { text-align: center; font-style: italic; font-size: 15px; color: var(--faint); margin: 16px 0 8px; }
+  .entry { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; background: var(--card); border: 1px solid var(--edge);
+    border-radius: 16px; padding: 12px 14px 12px 6px; margin: 0 0 10px; }
+  .entry.open { background: var(--green-card); border-color: var(--green-hi); }
+  .entry.hit { border-color: var(--brass); }
+  .num { font-family: 'Cormorant SC', serif; font-size: 15px; color: var(--brass); text-align: right; padding-top: 3px; font-variant-numeric: tabular-nums; }
+  .open .num { color: var(--mint); }
+  .meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-style: italic; font-size: 14px; color: var(--faint); }
+  .meta .state { font-style: normal; font-family: 'Cormorant SC', serif; letter-spacing: .08em; font-size: 13px; color: var(--mint); }
+  .text { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 19px; line-height: 26px; }
+  .text.pending { color: var(--dim); font-style: italic; }
+  .acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .acts button { font-family: 'Cormorant SC', serif; letter-spacing: .08em; font-size: 14px; color: var(--brass); padding: 8px 10px; border-radius: 16px; min-height: 36px; }
+  .acts button:hover, .acts button:focus-visible { background: rgba(201,168,106,.12); }
+  .acts .del { color: var(--danger); }
+  .q { margin-top: 10px; padding: 2px 0 2px 12px; border-left: 1px solid var(--brass); }
+  .q p { margin: 0 0 8px; font-style: italic; color: #F0D9A8; font-size: 18px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--edge); font-size: 16px; }
+  .chips button.first { border-color: var(--green-hi); background: rgba(46,142,125,.15); }
+  .chips button.skip { border: 0; color: var(--faint); }
+  .versions { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .versions div { font-size: 16px; color: var(--dim); }
+  .versions span { font-family: 'Cormorant SC', serif; color: var(--faint); font-size: 13px; margin-right: 6px; }
+  textarea { width: 100%; min-height: 90px; margin-top: 4px; background: var(--bg); border: 1px solid var(--green-hi); border-radius: 12px; padding: 10px; font-size: 18px; resize: vertical; }
+  .edit-row { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  .edit-row button { padding: 8px 14px; border-radius: 18px; border: 1px solid var(--edge); font-size: 16px; }
+  .edit-row .primary { background: var(--green); border-color: var(--green-hi); color: #EAF5F1; }
+  .edit-row span { font-size: 14px; font-style: italic; color: var(--faint); }
+  .empty { color: var(--dim); text-align: center; margin-top: 28vh; padding: 0 24px; font-style: italic; }
+  .empty b { display: block; font-style: normal; font-family: 'Cormorant SC', serif; letter-spacing: .1em; color: var(--ink); font-size: 22px; margin-bottom: 8px; font-weight: 500; }
+  footer { padding: 10px 20px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 10px;
+    border-top: 1px solid rgba(214,190,150,.12); }
+  #live { display: none; width: 100%; background: var(--green-card); border: 1px solid var(--green-hi); border-radius: 16px; padding: 12px 16px;
+    max-height: 32vh; overflow-y: auto; white-space: pre-wrap; font-size: 21px; line-height: 29px; }
+  #live.on { display: block; }
+  #live:empty::before { content: "Listening\2026"; color: var(--faint); font-style: italic; }
+  #live .ink { color: var(--brass); animation: ink 1.4s ease-in-out infinite; }
+  @keyframes ink { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+  #wax { width: 84px; height: 84px; border-radius: 42px; border: 2px solid #14524A; color: #EAF5F1;
+    background: radial-gradient(circle at 40% 35%, var(--green-hi), var(--green) 55%, var(--green-lo) 100%);
+    box-shadow: inset 0 -4px 10px rgba(0,0,0,.35); display: grid; place-items: center; transition: transform .1s; }
+  #wax:active { transform: scale(.96); }
+  #wax svg { width: 30px; height: 30px; }
+  #wax .seal { display: none; font-family: 'Cormorant SC', serif; letter-spacing: .1em; font-size: 16px; }
+  #wax.rec .seal { display: block; } #wax.rec svg { display: none; }
+  #wax.rec { animation: breathe 1.8s ease-out infinite; }
+  @keyframes breathe { 0% { box-shadow: inset 0 -4px 10px rgba(0,0,0,.35), 0 0 0 0 rgba(46,142,125,.5); } 100% { box-shadow: inset 0 -4px 10px rgba(0,0,0,.35), 0 0 0 20px rgba(46,142,125,0); } }
+  #wax:disabled { opacity: .35; animation: none; }
+  .row { display: flex; align-items: center; gap: 14px; width: 100%; }
+  .row .side { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .switch { display: flex; align-items: center; gap: 8px; font-style: italic; font-size: 15px; color: var(--dim); cursor: pointer; }
+  .switch input { accent-color: var(--green-hi); width: 18px; height: 18px; }
+  #status { min-height: 20px; font-style: italic; font-size: 14px; color: var(--faint); }
+  #status.ok { color: var(--mint); } #status.err { color: var(--danger); }
+  #typeForm { display: flex; gap: 8px; width: 100%; }
+  #typed { flex: 1; min-width: 0; background: var(--card); border: 1px solid var(--edge); border-radius: 22px; padding: 9px 16px; outline: none; font-size: 17px; }
+  #typeForm button { padding: 0 14px; border-radius: 22px; border: 1px solid var(--edge); color: var(--brass); font-family: 'Cormorant SC', serif; letter-spacing: .08em; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  body.out main, body.out footer, body.out header .icon { display: none; }
+  #signin { display: none; } body.out #signin { display: block; }
+  @media (prefers-reduced-motion: reduce) { #wax.rec, #live .ink { animation: none; } }
+  @media (min-width: 700px) { main, footer, #searchbar { max-width: 640px; width: 100%; margin: 0 auto; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="sc">The Log <small id="where"></small></h1>
+  <button class="icon" id="searchBtn" aria-label="Search the log">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+  </button>
+  <button class="icon" id="menuBtn" aria-label="More">
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+  </button>
+</header>
+<div id="menu">
+  <button id="sealBtn">Seal the open entry now</button>
+  <button data-export="txt">Export as text</button>
+  <button data-export="jsonl">Export as JSON lines</button>
+  <label>Language <select id="lang">
+    <option value="en-IN">English (India)</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option>
+    <option value="hi-IN">Hindi</option><option value="te-IN">Telugu</option><option value="es-ES">Spanish</option>
+  </select></label>
+</div>
+<div id="searchbar">
+  <label class="vh" for="q">Search every entry</label>
+  <input id="q" type="search" placeholder="Search every entry" autocomplete="off" enterkeyhint="search">
+  <button class="icon" id="searchClose" aria-label="Close search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+  </button>
+</div>
+
+<div id="signin" class="empty"><b>Sign in first</b>Log It uses your agents.harshakiran.com sign-in.<br><br>
+  <a href="/" style="color: var(--mint)">Sign in</a>, then come back here.</div>
+
+<main id="main" aria-live="polite"></main>
+
+<footer>
+  <div id="live" aria-live="polite"></div>
+  <div class="row">
+    <div class="side">
+      <label class="switch"><input type="checkbox" id="handsfree"> Keep going: each pause starts the next entry</label>
+      <div id="status"></div>
+    </div>
+    <button id="wax" aria-label="Start logging">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      <span class="seal">Seal</span>
+    </button>
+  </div>
+  <form id="typeForm">
+    <label class="vh" for="typed">Type an entry</label>
+    <input id="typed" placeholder="Or write an entry" autocomplete="off" enterkeyhint="send">
+    <button type="submit">Add</button>
+  </form>
+</footer>
+
+<script type="module">
+import { createVoice } from './voice.js';
+
+const $ = (id) => document.getElementById(id);
+async function api(path, opts = {}) {
+  const r = await fetch('api' + path, { ...opts, credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', ...(opts.headers || {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { document.body.classList.add('out'); throw Object.assign(new Error('sign in'), { code: 'sign_in' }); }
+  if (!r.ok) throw Object.assign(new Error(j.message || j.error || String(r.status)), { status: r.status, code: j.error });
+  return j;
+}
+
+// ------------------------------------------------------------ state
+let entries = [];      // oldest first, whatever is loaded
+let more = false, count = 0;
+let lang = localStorage.getItem('logit.lang') || 'en-IN';
+let mode = null;       // null | 'tap' | 'free'
+let dictation = null, target = null;
+let searching = false, searchMore = false;
+const expanded = new Set();
+
+const ordinal = (n) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
+const fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function dayLabel(t) {
+  const d = new Date(t), today = new Date(); const y = new Date(); y.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return 'Today';
+  if (d.toDateString() === y.toDateString()) return 'Yesterday';
+  return `${d.toLocaleDateString([], { weekday: 'long' })}, the ${ordinal(d.getDate())} of ${d.toLocaleDateString([], { month: 'long' })}`;
+}
+function status(msg, cls = '') {
+  const s = $('status'); s.textContent = msg; s.className = cls;
+  if (cls === 'ok') setTimeout(() => { if (s.textContent === msg) { s.textContent = ''; s.className = ''; } }, 2000);
+}
+function upsert(e) {
+  const i = entries.findIndex((x) => x.n === e.n);
+  if (i >= 0) entries[i] = { ...entries[i], ...e, ...(e.question ? {} : { question: undefined }) };
+  else { entries.push(e); entries.sort((a, b) => a.n - b.n); for (const x of entries) if (x.n < e.n) x.sealed = true; }
+}
+
+// ------------------------------------------------------------ rendering
+function render({ stick = false, hits = null } = {}) {
+  const m = $('main');
+  const atBottom = m.scrollHeight - m.scrollTop - m.clientHeight < 80;
+  const list = hits || entries;
+  m.textContent = '';
+  if (!list.length) {
+    const d = document.createElement('div'); d.className = 'empty';
+    d.innerHTML = hits ? 'Nothing found.' : `<b>A blank page</b>${voice.supported.listen ? 'Tap the green seal and say the first thing.' : 'This browser can\u2019t listen. Write your first entry below.'}`;
+    m.append(d); updateWhere(); return;
+  }
+  if (!hits && more) { const b = document.createElement('button'); b.className = 'more'; b.textContent = 'Earlier entries'; b.onclick = loadEarlier; m.append(b); }
+  if (hits) { const h = document.createElement('div'); h.className = 'day'; h.textContent = `~ ${hits.length}${searchMore ? '+' : ''} found ~`; m.append(h); }
+  let day = null;
+  for (const e of list) {
+    const label = dayLabel(e.at);
+    if (!hits && label !== day) { day = label; const d = document.createElement('div'); d.className = 'day'; d.textContent = `~ ${label} ~`; m.append(d); }
+    m.append(entryEl(e, !!hits));
+  }
+  updateWhere();
+  if (stick || atBottom) m.scrollTop = m.scrollHeight;
+}
+
+function button(label, fn, cls = '') { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; if (cls) b.className = cls; return b; }
+function entryEl(e, hit) {
+  const el = document.createElement('article');
+  el.className = 'entry' + (!e.sealed && !hit ? ' open' : '') + (hit ? ' hit' : '');
+  el.dataset.n = e.n;
+  const num = document.createElement('div'); num.className = 'num'; num.textContent = e.pending ? '' : e.n;
+  const body = document.createElement('div');
+  const meta = document.createElement('div'); meta.className = 'meta';
+  meta.textContent = (hit ? dayLabel(e.at) + ', ' : '') + fmtTime(e.at);
+  if (!e.sealed && !hit) meta.insertAdjacentHTML('beforeend', '<span class="state">open</span>');
+  if (e.rev > 1) meta.insertAdjacentHTML('beforeend', `<span>${e.rev - 1 === 1 ? 'corrected once' : `corrected ${e.rev - 1} times`}</span>`);
+  const text = document.createElement('p'); text.className = 'text' + (e.pending ? ' pending' : ''); text.textContent = e.text;
+  body.append(meta, text);
+
+  if (e.question && !hit) {
+    const q = document.createElement('div'); q.className = 'q';
+    const p = document.createElement('p'); p.textContent = e.question.text; q.append(p);
+    const chips = document.createElement('div'); chips.className = 'chips';
+    (e.question.choices || []).forEach((c, i) => chips.append(button(c, () => answer(e.n, c), i === 0 ? 'first' : '')));
+    if (voice.supported.listen) chips.append(button('Say it', () => startTap({ kind: 'answer', n: e.n })));
+    chips.append(button('Skip', () => answer(e.n, null), 'skip'));
+    q.append(chips); body.append(q);
+  }
+  if (expanded.has(e.n) && e.versions?.length) {
+    const v = document.createElement('div'); v.className = 'versions';
+    for (const x of e.versions.slice().reverse()) {
+      const d = document.createElement('div'); const s = document.createElement('span'); s.textContent = `v${x.rev}`;
+      d.append(s, document.createTextNode(x.text)); v.append(d);
+    }
+    body.append(v);
+  }
+  const acts = document.createElement('div'); acts.className = 'acts';
+  if (hit) acts.append(button('Show in the log', () => jumpTo(e.n)));
+  else {
+    if (!e.sealed && voice.supported.listen) { acts.append(button('Say again', () => startTap({ kind: 'redo', n: e.n }))); acts.append(button('Add more', () => startTap({ kind: 'add', n: e.n }))); }
+    acts.append(button(e.sealed ? 'Correct' : 'Edit', () => editInline(el, e)));
+    if (e.rev > 1) acts.append(button(expanded.has(e.n) ? 'Hide versions' : 'Versions', () => toggleVersions(e.n)));
+    acts.append(button('Delete', () => removeEntry(e), 'del'));
+  }
+  if (!e.pending) body.append(acts);
+  el.append(num, body);
+  return el;
+}
+function updateWhere() {
+  $('where').textContent = searching ? 'Search' : count ? `${count} ${count === 1 ? 'entry' : 'entries'}` : '';
+}
+
+// ------------------------------------------------------------ loading
+async function loadLatest() { const out = await api('/entries?limit=60'); entries = out.entries; more = out.more; count = out.count; render({ stick: true }); }
+async function loadEarlier() {
+  if (!entries.length) return;
+  const m = $('main'), h = m.scrollHeight;
+  const out = await api(`/entries?limit=60&before=${entries[0].n}`);
+  entries = out.entries.concat(entries); more = out.more; render(); m.scrollTop = m.scrollHeight - h;
+}
+$('main').addEventListener('scroll', () => { if (!searching && more && $('main').scrollTop < 40) loadEarlier(); });
+async function toggleVersions(n) {
+  if (expanded.has(n)) expanded.delete(n);
+  else { const e = await api(`/entries/${n}`); upsert(e); expanded.add(n); }
+  render();
+}
+
+// ------------------------------------------------------------ writing
+async function addSpoken(heard) {
+  heard = heard.trim(); if (!heard) return;
+  const temp = { n: (entries.at(-1)?.n || 0) + 0.5, at: Date.now(), text: heard, pending: true, sealed: false };
+  entries.push(temp); render({ stick: true });
+  try {
+    const e = await api('/entries', { method: 'POST', body: { heard } });
+    entries = entries.filter((x) => x !== temp); upsert(e); count++; render({ stick: true });
+    status(`Entry ${e.n} written`, 'ok'); if (navigator.vibrate) navigator.vibrate(12);
+  } catch (err) {
+    entries = entries.filter((x) => x !== temp); render();
+    if (err.code !== 'sign_in') { status('Not saved. Your words are in the box below.', 'err'); $('typed').value = heard; }
+  }
+}
+async function addTyped(text) {
+  text = text.trim(); if (!text) return;
+  try { const e = await api('/entries', { method: 'POST', body: { text } }); upsert(e); count++; render({ stick: true }); status(`Entry ${e.n} written`, 'ok'); }
+  catch (err) { if (err.code !== 'sign_in') { status('Not saved: ' + err.message, 'err'); $('typed').value = text; } }
+}
+async function amend(n, body) {
+  const e = entries.find((x) => x.n === n); if (e) { e.pending = true; render(); }
+  try {
+    const out = await api(`/entries/${n}/amend`, { method: 'POST', body }); upsert({ ...out, pending: false }); expanded.delete(n); render();
+    status(out.rev > 1 && out.sealed ? `Entry ${n} corrected` : `Entry ${n} updated`, 'ok');
+  } catch (err) {
+    status(err.code === 'changed' ? `Entry ${n} changed meanwhile. Nothing was overwritten.` : 'Not saved: ' + err.message, 'err');
+    await loadLatest();
+  }
+}
+async function answer(n, value) {
+  try {
+    const out = await api(`/entries/${n}/answer`, { method: 'POST', body: value == null ? { skip: true } : { answer: value } });
+    upsert(out); render(); if (value != null) status(`Entry ${n} updated`, 'ok');
+  } catch (err) { status('Could not save that answer: ' + err.message, 'err'); }
+}
+function editInline(el, e) {
+  if (el.querySelector('textarea')) return;
+  const ta = document.createElement('textarea'); ta.value = e.text; ta.setAttribute('aria-label', `Entry ${e.n}`);
+  const row = document.createElement('div'); row.className = 'edit-row';
+  const save = button('Save', () => { const v = ta.value.trim(); if (!v || v === e.text) return render(); amend(e.n, { text: v }); }, 'primary');
+  const hint = document.createElement('span'); hint.textContent = e.sealed ? 'Saved as a correction. The earlier version is kept.' : '';
+  row.append(save, button('Cancel', () => render()), hint);
+  el.querySelector('.text').replaceWith(ta); el.querySelector('.acts').replaceWith(row); ta.focus();
+}
+async function removeEntry(e) {
+  if (!confirm(`Delete entry ${e.n} for good? Its number stays unused.`)) return;
+  try { await api(`/entries/${e.n}`, { method: 'DELETE' }); entries = entries.filter((x) => x.n !== e.n); count--; render(); status(`Entry ${e.n} deleted`, 'ok'); }
+  catch (err) { status('Not deleted: ' + err.message, 'err'); }
+}
+
+// ------------------------------------------------------------ voice
+const voice = createVoice({
+  lang,
+  autoListen: false,
+  onHeard: (t) => { if (mode === 'free') showLive(t); },
+  onTurn: async (said) => {               // keep going: a pause ends an entry
+    if (mode !== 'free') return;
+    showLive('');
+    await addSpoken(said);
+    if (mode === 'free') voice.listen();
+  },
+  onError: (e) => { if (e.type === 'mic-blocked') { stopAll(); status('The microphone is blocked. Allow it for this site in Settings.', 'err'); } },
+});
+function showLive(t) {
+  const l = $('live'); l.textContent = '';
+  if (t) { l.append(document.createTextNode(t)); const ink = document.createElement('span'); ink.className = 'ink'; ink.textContent = ' \u2026'; l.append(ink); }
+  l.scrollTop = 1e9;
+}
+function setMic() {
+  const on = !!mode;
+  $('wax').classList.toggle('rec', on);
+  $('wax').setAttribute('aria-label', on ? 'Seal this entry' : 'Start logging');
+  $('live').classList.toggle('on', on);
+  if (!on) $('live').textContent = '';
+}
+function startTap(t) {
+  if (mode) stopAll();
+  target = t; mode = 'tap'; setMic(); showLive('');
+  dictation = voice.dictate({
+    onText: (txt) => showLive(txt),
+    onEnd: (txt) => {
+      const tgt = target; mode = null; dictation = null; target = null; setMic();
+      const said = txt.trim(); if (!said) return status('Heard nothing.');
+      if (tgt.kind === 'new') addSpoken(said);
+      else if (tgt.kind === 'answer') answer(tgt.n, said);
+      else amend(tgt.n, { heard: said, mode: tgt.kind === 'add' ? 'add' : 'replace' });
+    },
+  });
+  status(t.kind === 'new' ? 'Listening. Tap the seal to keep it.' : `Listening for entry ${t.n}. Tap the seal when done.`);
+}
+function startFree() {
+  if (mode) stopAll();
+  mode = 'free'; setMic(); showLive('');
+  voice.begin(); voice.listen();
+  status('Keep going: each pause writes an entry. Tap the seal to stop.');
+}
+function stopAll() {
+  if (mode === 'tap' && dictation) { dictation.stop(); return; } // onEnd saves
+  if (mode === 'free') {
+    const left = $('live').textContent.replace(/\s*\u2026$/, '').trim();
+    mode = null; voice.end(); setMic(); status('');
+    if (left) addSpoken(left);
+    return;
+  }
+  mode = null; setMic();
+}
+$('wax').onclick = () => {
+  voice.unlock();
+  if (mode) return stopAll();
+  if ($('handsfree').checked) startFree(); else startTap({ kind: 'new' });
+};
+$('handsfree').checked = localStorage.getItem('logit.free') === '1';
+$('handsfree').onchange = () => { localStorage.setItem('logit.free', $('handsfree').checked ? '1' : '0'); if (mode) stopAll(); };
+
+// ------------------------------------------------------------ typing, search, menu
+$('typeForm').onsubmit = (ev) => { ev.preventDefault(); const v = $('typed').value; $('typed').value = ''; addTyped(v); };
+let searchTimer = null;
+$('searchBtn').onclick = () => { $('searchbar').classList.add('on'); $('q').focus(); };
+$('searchClose').onclick = () => { $('searchbar').classList.remove('on'); $('q').value = ''; searching = false; render({ stick: true }); };
+$('q').oninput = () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(async () => {
+    const q = $('q').value.trim();
+    if (!q) { searching = false; return render({ stick: true }); }
+    const out = await api('/search?q=' + encodeURIComponent(q));
+    searching = true; searchMore = out.more; render({ hits: out.entries }); $('main').scrollTop = 0;
+  }, 250);
+};
+async function jumpTo(n) {
+  $('searchbar').classList.remove('on'); $('q').value = ''; searching = false;
+  if (!entries.some((x) => x.n === n)) { const out = await api(`/entries?around=${n}`); entries = out.entries; more = entries.length > 0 && entries[0].n > 1; }
+  render();
+  const el = document.querySelector(`.entry[data-n="${n}"]`);
+  if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 2000); }
+}
+$('menuBtn').onclick = (ev) => { ev.stopPropagation(); $('menu').classList.toggle('on'); };
+document.addEventListener('click', (ev) => { if (!$('menu').contains(ev.target)) $('menu').classList.remove('on'); });
+$('sealBtn').onclick = async () => {
+  $('menu').classList.remove('on');
+  const out = await api('/seal', { method: 'POST' });
+  for (const x of entries) x.sealed = true; render();
+  status(out.sealed.length ? `Entry ${out.sealed[0]} sealed` : 'Nothing was open.', 'ok');
+};
+document.querySelectorAll('[data-export]').forEach((b) => { b.onclick = () => { location.href = 'api/export?format=' + b.dataset.export; }; });
+$('lang').value = lang;
+$('lang').onchange = () => { localStorage.setItem('logit.lang', $('lang').value); location.reload(); };
+// an open entry seals by itself after a quiet spell: refresh what is shown now and then
+setInterval(() => { if (!mode && !searching && !document.hidden && !document.querySelector('textarea')) loadLatest().catch(() => {}); }, 60_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !mode && !searching) loadLatest().catch(() => {}); });
+
+// ------------------------------------------------------------ start
+if (!voice.supported.listen) { $('wax').disabled = true; $('handsfree').disabled = true; status('This browser can\u2019t listen. Writing works.'); }
+try {
+  const me = await api('/me');
+  if (!me.signedIn) document.body.classList.add('out'); else await loadLatest();
+} catch (err) { if (err.code !== 'sign_in') status('Could not load your log. Pull down or reopen to try again.', 'err'); }
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "logit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Log It: a voice-first sequential log. Plain append-only log first; optional AI layer on top.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "pg": "^8.13.0"
+  }
+}
