@@ -1,9 +1,18 @@
 # HTTPS in front of the API. Caddy obtains and renews the certificate itself.
 {$PLATFORM_DOMAIN} {
-	# No `encode`: compressing text/event-stream buffers it, and the session
-	# stream would arrive in bursts instead of as it happens.
-	reverse_proxy api:8080 {
-		# flush every write, so server-sent events are not held in a buffer
-		flush_interval -1
+	# Career Coach: its own small service, at /coach. Same flush rule as below,
+	# because its replies are server-sent events too.
+	handle /coach* {
+		reverse_proxy coach:3000 {
+			flush_interval -1
+		}
+	}
+	handle {
+		# No `encode`: compressing text/event-stream buffers it, and the session
+		# stream would arrive in bursts instead of as it happens.
+		reverse_proxy api:8080 {
+			# flush every write, so server-sent events are not held in a buffer
+			flush_interval -1
+		}
 	}
 }

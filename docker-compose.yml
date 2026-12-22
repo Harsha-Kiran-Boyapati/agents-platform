@@ -125,12 +125,27 @@ services:
     # the same image; only the process differs
     command: ["python", "-m", "harness.worker"]
 
+  # Career Coach (apps/coach): the voice-first coach at /coach. A product that talks
+  # to the Aramb agent over Aramb's API, not to this platform, so it is its own
+  # small Node service. Its key stays here, server-side; the browser never sees it.
+  coach:
+    build: ./apps/coach
+    environment:
+      ARAMB_API_KEY: ${ARAMB_API_KEY:-}
+      COACH_AGENT_ID: ${COACH_AGENT_ID:-f01e1094-bc8e-4d45-8b56-5cc3f4a59e54}
+      COACH_MAX_TURNS_PER_HOUR: ${COACH_MAX_TURNS_PER_HOUR:-60}
+    volumes:
+      - coach_data:/data
+    ports:
+      - "127.0.0.1:${COACH_PORT:-3100}:3000"
+    restart: unless-stopped
+
   # ---- the `prod` profile: what a public machine needs and a laptop does not
 
   caddy:
     image: caddy:2
     profiles: ["prod"]
-    depends_on: [api]
+    depends_on: [api, coach]
     environment:
       # Not `:?` -- compose interpolates every service whatever the profile, so a
       # required variable here would break a plain local `docker compose up`.
@@ -178,3 +193,4 @@ volumes:
   pgdata:
   caddy_data:
   caddy_config:
+  coach_data:

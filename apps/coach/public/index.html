@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F3F5F4">
+<title>Career Coach</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root { --green:#1E6B5F; --ink:#17201D; --muted:#5B6763; --bg:#F3F5F4; --line:#E3E8E6; --ring1:#DCEAE6; --ring2:#E9F1EF; --red:#B5471B; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #E6EBE9; }
+  body { font-family: Inter, system-ui, sans-serif; color: var(--ink); display: flex; justify-content: center; }
+  #app { width: 100%; max-width: 430px; height: 100dvh; background: var(--bg); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .screen { flex: 1; display: none; flex-direction: column; min-height: 0; }
+  .screen.on { display: flex; }
+  h1 { margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 600; }
+  p { margin: 0; }
+  .eyebrow { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--green); }
+  .sub { font-size: 15px; color: var(--muted); }
+  .btn { height: 56px; border: none; border-radius: 28px; background: var(--green); color: #fff; font: 600 16px Inter, sans-serif; cursor: pointer; width: 100%; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .card { background: #fff; border-radius: 20px; }
+  /* onboarding */
+  #onboard { padding: 56px 24px 32px; gap: 24px; }
+  .dots { display: flex; gap: 6px; } .dots span { flex: 1; height: 4px; border-radius: 2px; background: #D3DDDA; } .dots span.on { background: var(--green); }
+  .ob-body { flex: 1; display: flex; flex-direction: column; gap: 24px; }
+  input.name { height: 56px; border-radius: 16px; border: 1px solid #C9D6D2; padding: 0 18px; font: 400 17px Inter, sans-serif; background: #fff; color: var(--ink); }
+  .mic { width: 112px; height: 112px; border-radius: 56px; border: none; background: var(--green); display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 0 0 12px var(--ring1); }
+  .mic.live { background: var(--red); }
+  .answer { min-height: 48px; font-size: 15px; line-height: 22px; color: var(--ink); text-align: center; }
+  textarea.typed { width: 100%; min-height: 80px; border-radius: 16px; border: 1px solid #C9D6D2; padding: 12px 14px; font: 400 15px Inter, sans-serif; resize: vertical; }
+  /* home */
+  #home { padding: 56px 24px 16px; gap: 20px; }
+  .talk-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 0; }
+  .talk { width: 168px; height: 168px; border-radius: 84px; border: none; background: var(--green); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer; box-shadow: 0 0 0 14px var(--ring1), 0 0 0 30px var(--ring2); color: #fff; font: 600 17px Inter, sans-serif; }
+  .todos { padding: 16px 18px 6px; display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; flex-shrink: 0; }
+  .todos h2, .h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .todo { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  .todo input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--green); flex-shrink: 0; }
+  .todo .t { font-size: 15px; line-height: 20px; } .todo.done .t { color: #7A8682; text-decoration: line-through; }
+  .todo .d, .small { font-size: 13px; color: var(--muted); }
+  .empty { padding: 12px 0 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+  /* call */
+  #call { background: #10302B; color: #EAF4F1; align-items: center; padding: 64px 28px 48px; gap: 20px; }
+  .orb-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; width: 100%; }
+  .orb { width: 180px; height: 180px; border-radius: 90px; border: none; background: #24564E; box-shadow: 0 0 0 18px #1A4640, 0 0 0 40px #153C36; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; transition: background .2s; }
+  .orb.speaking { background: #2E8A7A; }
+  .orb span { width: 8px; border-radius: 4px; background: #fff; transition: height .15s; }
+  .call-label { margin-top: 20px; font-size: 18px; font-weight: 600; }
+  .caption { font-size: 16px; line-height: 24px; color: #CFE1DC; text-align: center; max-width: 320px; min-height: 72px; max-height: 168px; overflow-y: auto; }
+  .controls { display: flex; gap: 40px; align-items: center; }
+  .round { width: 64px; height: 64px; border-radius: 32px; border: 1px solid #3D635C; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .round.on { background: #3D635C; }
+  .hang { width: 76px; height: 76px; border-radius: 38px; border: none; background: var(--red); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .typebar { display: none; width: 100%; gap: 8px; } .typebar.on { display: flex; }
+  .typebar input { flex: 1; height: 44px; border-radius: 22px; border: 1px solid #3D635C; background: #153C36; color: #EAF4F1; padding: 0 16px; font: 400 15px Inter, sans-serif; }
+  .typebar button { height: 44px; border-radius: 22px; border: none; background: #2E8A7A; color: #fff; padding: 0 16px; font: 600 14px Inter, sans-serif; }
+  /* note + history */
+  #note, #history { padding: 48px 24px 28px; gap: 18px; overflow-y: auto; }
+  .rows { padding: 6px 18px; display: flex; flex-direction: column; }
+  .row { padding: 12px 0; display: flex; flex-direction: column; gap: 4px; } .row + .row { border-top: 1px solid var(--line); }
+  .row .k { font-size: 13px; font-weight: 600; color: var(--muted); } .row .v { font-size: 15px; line-height: 22px; }
+  .newtodo { background: #fff; border-radius: 16px; padding: 12px 16px; display: flex; gap: 12px; align-items: flex-start; }
+  .box { width: 20px; height: 20px; border-radius: 6px; border: 2px solid #9FB8B1; flex-shrink: 0; margin-top: 1px; }
+  .then { background: var(--green); color: #fff; border-radius: 20px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .then .eyebrow { color: #CDE6E0; }
+  .past { background: #fff; border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; line-height: 21px; }
+  nav { display: none; border-top: 1px solid #DDE4E1; background: #fff; padding: 6px 24px calc(22px + env(safe-area-inset-bottom)); }
+  nav.on { display: flex; }
+  nav button { flex: 1; height: 52px; border: none; background: transparent; font: 600 14px Inter, sans-serif; color: var(--muted); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  nav button.on { color: var(--green); }
+  .toast { position: absolute; left: 16px; right: 16px; bottom: 96px; background: #17201D; color: #fff; padding: 12px 16px; border-radius: 14px; font-size: 14px; display: none; }
+  .toast.on { display: block; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Onboarding: name, then five questions out loud -->
+  <section id="onboard" class="screen">
+    <div class="dots" id="dots"></div>
+    <div class="ob-body" id="ob-name">
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <p class="eyebrow">Day one</p>
+        <h1 style="font-size:30px;line-height:36px">Let's get to know you</h1>
+        <p style="font-size:16px;line-height:24px;color:var(--muted)">Your name, then five quick questions, out loud. It takes about ten minutes.</p>
+      </div>
+      <input class="name" id="name" placeholder="What should your coach call you?" autocomplete="given-name">
+      <div style="flex:1"></div>
+      <p class="small" style="text-align:center;line-height:19px">Your coach helps you think. It doesn't decide for you, and it isn't therapy.</p>
+      <button class="btn" id="ob-start">Continue</button>
+    </div>
+    <div class="ob-body" id="ob-q" style="display:none">
+      <p class="eyebrow" id="ob-num"></p>
+      <h1 style="font-size:28px;line-height:36px" id="ob-text"></h1>
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px">
+        <button class="mic" id="ob-mic" aria-label="Answer out loud">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+        </button>
+        <p class="sub" id="ob-hint">Tap and answer out loud</p>
+        <p class="answer" id="ob-answer"></p>
+        <textarea class="typed" id="ob-typed" placeholder="Or type your answer" style="display:none"></textarea>
+      </div>
+      <button class="btn" id="ob-next">Next question</button>
+    </div>
+  </section>
+
+  <!-- Home -->
+  <section id="home" class="screen">
+    <div style="display:flex;flex-direction:column;gap:4px">
+      <h1 style="font-size:30px;line-height:36px" id="hi">Hi</h1>
+      <p class="sub" id="week"></p>
+    </div>
+    <div class="talk-wrap">
+      <button class="talk" id="talk" aria-label="Talk to your coach">
+        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+        <span>Talk</span>
+      </button>
+      <p class="small" style="margin-top:14px;font-size:14px" id="last"></p>
+    </div>
+    <section class="card todos">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:8px">
+        <h2>This week</h2><span class="small" id="count"></span>
+      </div>
+      <div id="todos"></div>
+    </section>
+  </section>
+
+  <!-- Call -->
+  <section id="call" class="screen">
+    <p style="font-size:15px;color:#A9C3BC" id="clock">Session 1 · 00:00</p>
+    <div class="orb-wrap">
+      <button class="orb" id="orb" aria-label="Tap to talk or interrupt"><span></span><span></span><span></span><span></span><span></span></button>
+      <p class="call-label" id="call-label">Connecting…</p>
+      <p class="caption" id="caption"></p>
+    </div>
+    <div class="typebar" id="typebar">
+      <input id="typed" placeholder="Type to your coach" autocomplete="off">
+      <button id="send">Send</button>
+    </div>
+    <div class="controls">
+      <button class="round" id="mute" aria-label="Mute">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#EAF4F1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path d="M4 4l16 16"/></svg>
+      </button>
+      <button class="hang" id="hang" aria-label="End session">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14c5-4.5 13-4.5 18 0l-2.5 2.5-3-1.5v-2.5a9 9 0 0 0-7 0V15l-3 1.5z"/></svg>
+      </button>
+      <div style="width:64px"></div>
+    </div>
+  </section>
+
+  <!-- Note -->
+  <section id="note" class="screen">
+    <div style="display:flex;flex-direction:column;gap:4px">
+      <p class="eyebrow" id="note-when"></p>
+      <h1 style="font-size:28px;line-height:34px">Your note from today</h1>
+    </div>
+    <section class="card rows" id="note-rows"></section>
+    <div style="display:flex;flex-direction:column;gap:10px" id="note-new"></div>
+    <div style="flex:1"></div>
+    <p class="small" style="text-align:center;line-height:19px">Your coach follows up on these next time.</p>
+    <button class="btn" id="note-save">Add to my list</button>
+  </section>
+
+  <!-- History -->
+  <section id="history" class="screen">
+    <h1 style="font-size:30px;line-height:36px">History</h1>
+    <section class="then" id="then" style="display:none"></section>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <h2 class="h2">Past sessions</h2>
+      <div id="past" style="display:flex;flex-direction:column;gap:10px"></div>
+    </div>
+  </section>
+
+  <nav id="tabs">
+    <button id="tab-home"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><rect x="10" y="7" width="4" height="7" rx="2"/><path d="M8.5 12.5a3.5 3.5 0 0 0 7 0"/></svg>Coach</button>
+    <button id="tab-history"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 8v4l3 2"/></svg>History</button>
+  </nav>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const API = new URL('api/', location.href.replace(/[^/]*$/, '')).pathname;
+  const uid = localStorage.coachUid || (localStorage.coachUid = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)));
+  let state = { name: '', onboarded: false, todos: [], sessions: [] };
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 4000); };
+  async function post(path, body) {
+    const r = await fetch(API + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uid, ...body }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+    return r.json();
+  }
+  const fmtDate = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+
+  function show(name) {
+    for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === name);
+    $('tabs').classList.toggle('on', name === 'home' || name === 'history');
+    $('tab-home').classList.toggle('on', name === 'home');
+    $('tab-history').classList.toggle('on', name === 'history');
+    if (name === 'home') renderHome();
+    if (name === 'history') renderHistory();
+  }
+
+  // ------------------------------------------------------------ speech
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const canListen = !!SR;
+  const canSpeak = 'speechSynthesis' in window;
+  let voice = null;
+  function pickVoice() {
+    if (!canSpeak) return;
+    const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
+    const pref = [/natural/i, /premium|enhanced/i, /Google UK English Female/i, /Google US English/i, /Samantha/i, /Karen|Moira|Tessa|Serena|Daniel/i];
+    voice = pref.map((re) => vs.find((v) => re.test(v.name))).find(Boolean) || vs.find((v) => v.default) || vs[0] || null;
+  }
+  if (canSpeak) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+
+  // ------------------------------------------------------------ onboarding
+  const QUESTIONS = [
+    "What's your role, level and company, and how long have you been there?",
+    'What are you proudest of this year, and what changed because of it?',
+    'Who above your manager knows your name?',
+    'Where do you want to be in two years?',
+    "What's one thing you keep putting off learning?",
+  ];
+  let ob = { step: 0, answers: [] };
+  let obRec = null;
+  function renderDots() { $('dots').innerHTML = [0, 1, 2, 3, 4, 5].map((i) => `<span class="${i <= ob.step ? 'on' : ''}"></span>`).join(''); }
+  function obShow() {
+    renderDots();
+    $('ob-name').style.display = ob.step === 0 ? 'flex' : 'none';
+    $('ob-q').style.display = ob.step > 0 ? 'flex' : 'none';
+    if (ob.step > 0) {
+      $('ob-num').textContent = `Question ${ob.step} of 5`;
+      $('ob-text').textContent = QUESTIONS[ob.step - 1];
+      $('ob-answer').textContent = ob.answers[ob.step - 1] || '';
+      $('ob-next').textContent = ob.step === 5 ? 'Finish' : 'Next question';
+      $('ob-typed').style.display = canListen ? 'none' : 'block';
+      $('ob-typed').value = '';
+      $('ob-mic').style.display = canListen ? 'flex' : 'none';
+      $('ob-hint').textContent = canListen ? 'Tap and answer out loud' : "This browser can't listen, so type your answer";
+    }
+  }
+  $('ob-start').onclick = () => { state.name = $('name').value.trim(); if (!state.name) return $('name').focus(); ob.step = 1; obShow(); };
+  $('name').onkeydown = (e) => { if (e.key === 'Enter') $('ob-start').click(); };
+  function obStop() { if (obRec) { try { obRec.stop(); } catch {} } }
+  $('ob-mic').onclick = () => {
+    if (obRec) return obStop();
+    const rec = new SR(); obRec = rec;
+    rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+    const base = ob.answers[ob.step - 1] ? ob.answers[ob.step - 1] + ' ' : '';
+    rec.onresult = (e) => {
+      let txt = '';
+      for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript;
+      ob.answers[ob.step - 1] = (base + txt).trim();
+      $('ob-answer').textContent = ob.answers[ob.step - 1];
+    };
+    rec.onend = () => { obRec = null; $('ob-mic').classList.remove('live'); $('ob-hint').textContent = 'Tap to add more'; };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') toast('Allow the microphone to answer out loud.'); };
+    rec.start();
+    $('ob-mic').classList.add('live'); $('ob-hint').textContent = 'Listening. Tap when you are done.';
+  };
+  $('ob-next').onclick = async () => {
+    obStop();
+    if (!canListen) ob.answers[ob.step - 1] = $('ob-typed').value.trim();
+    if (ob.step < 5) { ob.step++; return obShow(); }
+    $('ob-next').disabled = true;
+    try {
+      await post('onboard', { name: state.name, answers: QUESTIONS.map((q, i) => ({ q, a: ob.answers[i] || '' })) });
+      await load(); show('home');
+    } catch { toast("Couldn't save that. Try again."); }
+    $('ob-next').disabled = false;
+  };
+
+  // ------------------------------------------------------------ home
+  function renderHome() {
+    $('hi').textContent = state.name ? `Hi ${state.name}` : 'Hi';
+    const weeks = Math.max(1, Math.ceil((Date.now() - (state.createdAt || Date.now())) / (7 * 864e5)));
+    $('week').textContent = `Week ${weeks} with your coach`;
+    const last = state.sessions[0];
+    $('last').textContent = last ? `Last chat ${fmtDate(last.at)}, ${last.minutes} min` : 'Tap to talk. Your coach is ready.';
+    const todos = state.todos;
+    $('count').textContent = todos.length ? `${todos.filter((t) => t.done).length} of ${todos.length} done` : '';
+    $('todos').innerHTML = todos.length ? todos.map((t) => `
+      <label class="todo ${t.done ? 'done' : ''}"><input type="checkbox" data-id="${esc(t.id)}" ${t.done ? 'checked' : ''}>
+        <span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="t">${esc(t.text)}</span><span class="d">${esc(t.due)}</span></span></label>`).join('')
+      : '<p class="empty">Things you commit to in a session show up here.</p>';
+    for (const box of $('todos').querySelectorAll('input')) box.onchange = async () => {
+      try { state.todos = (await post('todos/toggle', { id: box.dataset.id })).todos; } catch {}
+      renderHome();
+    };
+  }
+
+  // ------------------------------------------------------------ call
+  const call = { on: false, n: 1, t0: 0, timer: null, muted: false, phase: 'idle', rec: null, queue: [], speakingNow: false, streamDone: true, ctrl: null };
+  const orbBars = [...document.querySelectorAll('#orb span')];
+  let barTimer = null;
+  function setPhase(p, label) {
+    call.phase = p;
+    $('orb').classList.toggle('speaking', p === 'speaking');
+    $('call-label').textContent = label || ({ speaking: 'Coach is speaking', listening: 'Listening…', thinking: 'Thinking…', muted: 'Muted' }[p] || '');
+    clearInterval(barTimer);
+    const anim = (min, max) => orbBars.forEach((b) => (b.style.height = (min + Math.random() * (max - min)) + 'px'));
+    if (p === 'speaking') barTimer = setInterval(() => anim(18, 72), 140);
+    else if (p === 'listening') barTimer = setInterval(() => anim(10, 30), 220);
+    else anim(10, 16);
+  }
+  function tick() { const s = Math.floor((Date.now() - call.t0) / 1000); $('clock').textContent = `Session ${call.n} · ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
+
+  function speakQueue() {
+    if (!call.on) return;
+    if (call.speakingNow) return;
+    const next = call.queue.shift();
+    if (!next) { if (call.streamDone) listen(); return; }
+    if (!canSpeak) { call.speakingNow = false; return speakQueue(); }
+    call.speakingNow = true;
+    setPhase('speaking');
+    const u = new SpeechSynthesisUtterance(next);
+    if (voice) u.voice = voice;
+    u.rate = 1.02;
+    u.onend = u.onerror = () => { call.speakingNow = false; speakQueue(); };
+    speechSynthesis.speak(u);
+  }
+  function say(text) { if (call.drop) return; call.queue.push(text); speakQueue(); }
+
+  function listen() {
+    if (!call.on || call.muted) return setPhase(call.muted ? 'muted' : 'idle');
+    if (!canListen) return setPhase('listening', 'Your turn. Type below.');
+    stopListening();
+    const rec = new SR(); call.rec = rec;
+    rec.lang = 'en-US'; rec.continuous = false; rec.interimResults = true;
+    let finalText = '';
+    rec.onresult = (e) => {
+      let interim = ''; finalText = '';
+      for (let i = 0; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finalText += e.results[i][0].transcript; else interim += e.results[i][0].transcript;
+      }
+      $('caption').textContent = `"${(finalText + interim).trim()}"`;
+    };
+    rec.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { call.muted = true; $('mute').classList.add('on'); toast('Allow the microphone to talk to your coach, or type below.'); $('typebar').classList.add('on'); setPhase('muted', 'Mic is off. Type below.'); } };
+    rec.onend = () => {
+      if (call.rec !== rec) return;
+      call.rec = null;
+      if (!call.on || call.muted) return;
+      const said = finalText.trim();
+      if (said) send(said); else if (call.phase === 'listening') listen(); // nothing heard: keep listening
+    };
+    try { rec.start(); setPhase('listening'); } catch { setPhase('listening'); }
+  }
+  function stopListening() { const r = call.rec; call.rec = null; if (r) { try { r.abort(); } catch {} } }
+
+  async function send(text) {
+    stopListening();
+    setPhase('thinking');
+    $('caption').textContent = `"${text}"`;
+    call.queue = []; call.streamDone = false; call.drop = false;
+    let buf = '', shown = '';
+    const flush = (force) => {
+      // speak whole sentences as they arrive, so the coach starts talking sooner
+      const m = force ? [buf, buf] : buf.match(/^([\s\S]*?[.!?])(\s+|$)/);
+      if (m && m[1].trim()) { say(m[1].trim()); buf = buf.slice(m[0].length); if (!force) flush(false); }
+    };
+    try {
+      call.ctrl = new AbortController();
+      const r = await fetch(API + 'call/say', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uid, text }), signal: call.ctrl.signal });
+      if (r.status === 429) throw new Error('slow_down');
+      if (!r.ok || !r.body) throw new Error('coach_unavailable');
+      const reader = r.body.getReader(); const dec = new TextDecoder(); let pending = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        pending += dec.decode(value, { stream: true });
+        let i;
+        while ((i = pending.indexOf('\n\n')) >= 0) {
+          const frame = pending.slice(0, i); pending = pending.slice(i + 2);
+          const ev = (frame.match(/^event: (.*)$/m) || [])[1];
+          const data = (frame.match(/^data: (.*)$/m) || [])[1];
+          if (ev === 'error') throw new Error(JSON.parse(data || '""'));
+          if (!ev && data) {
+            const d = JSON.parse(data); buf += d; shown += d;
+            $('caption').textContent = shown.trim();
+            flush(false);
+          }
+        }
+      }
+      flush(true);
+    } catch (err) {
+      if (!call.on || err.name === 'AbortError' || call.drop) { call.streamDone = true; return; }
+      const msg = String(err.message) === 'slow_down' ? "Let's pause for a bit. You've hit this hour's limit." : "I lost the connection for a second. Can you say that again?";
+      $('caption').textContent = msg; say(msg);
+    }
+    call.streamDone = true;
+    speakQueue();
+  }
+
+  async function startCall() {
+    if (canSpeak) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance('')); } // unlock audio inside the tap (iOS)
+    Object.assign(call, { on: true, muted: false, queue: [], speakingNow: false, streamDone: true, t0: Date.now() });
+    $('mute').classList.remove('on');
+    $('typebar').classList.toggle('on', !canListen);
+    $('caption').textContent = '';
+    show('call'); setPhase('thinking', 'Connecting…');
+    call.timer = setInterval(tick, 1000); tick();
+    try {
+      const r = await post('call/start', {});
+      call.n = r.session; tick();
+      $('caption').textContent = r.greeting;
+      say(r.greeting);
+    } catch {
+      setPhase('idle', "Couldn't reach your coach");
+      $('caption').textContent = 'Check your connection and try again.';
+    }
+  }
+  async function endCall() {
+    if (!call.on) return;
+    call.on = false; clearInterval(call.timer); clearInterval(barTimer);
+    stopListening(); if (call.ctrl) call.ctrl.abort(); if (canSpeak) speechSynthesis.cancel();
+    setPhase('idle', 'Writing your note…'); $('caption').textContent = '';
+    try { renderNote(await post('call/end', {})); show('note'); }
+    catch { await load(); show('home'); }
+  }
+  $('talk').onclick = startCall;
+  $('hang').onclick = endCall;
+  $('orb').onclick = () => {
+    if (!call.on) return;
+    // tap to interrupt: drop the rest of the coach's reply and listen now
+    if (call.phase === 'speaking' || call.phase === 'thinking') {
+      call.drop = true; call.queue = []; if (call.ctrl) call.ctrl.abort();
+      if (canSpeak) speechSynthesis.cancel(); call.speakingNow = false; call.streamDone = true;
+    }
+    if (!call.muted) listen();
+  };
+  $('mute').onclick = () => {
+    call.muted = !call.muted; $('mute').classList.toggle('on', call.muted);
+    if (call.muted) { stopListening(); if (call.phase !== 'speaking' && call.phase !== 'thinking') setPhase('muted'); }
+    else if (call.phase === 'muted' || call.phase === 'idle') listen();
+  };
+  const sendTyped = () => { const v = $('typed').value.trim(); if (!v || !call.on) return; $('typed').value = ''; call.drop = true; if (call.ctrl) call.ctrl.abort(); if (canSpeak) speechSynthesis.cancel(); call.queue = []; call.speakingNow = false; send(v); };
+  $('send').onclick = sendTyped;
+  $('typed').onkeydown = (e) => { if (e.key === 'Enter') sendTyped(); };
+
+  // ------------------------------------------------------------ note
+  let lastNote = null;
+  function renderNote(n) {
+    lastNote = n;
+    $('note-when').textContent = `Session ${n.n} · ${fmtDate(n.at)} · ${n.minutes} min`;
+    const rows = [['We talked about', n.talked], ['You decided', n.decided], ['You promised', n.promised]].filter((r) => r[1]);
+    $('note-rows').innerHTML = (rows.length ? rows : [['We talked about', n.summary || 'A short check-in.']])
+      .map(([k, v]) => `<div class="row"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('');
+    $('note-new').innerHTML = n.todos.length ? '<h2 class="h2">New on your list</h2>' + n.todos.map((t) => `
+      <div class="newtodo"><span class="box"></span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;line-height:20px">${esc(t.text)}</span><span class="small">${esc(t.due)}</span></span></div>`).join('') : '';
+    $('note-save').textContent = n.todos.length ? 'Add to my list' : 'Done';
+  }
+  $('note-save').onclick = async () => {
+    try { if (lastNote && lastNote.todos.length) await post('todos/add', { session: lastNote.n }); } catch {}
+    await load(); show('home');
+  };
+
+  // ------------------------------------------------------------ history
+  function renderHistory() {
+    const s = state.sessions;
+    $('past').innerHTML = s.length ? s.map((x) => `<div class="past"><span class="small">Session ${x.n} · ${esc(fmtDate(x.at))} · ${x.minutes} min</span><span>${esc(x.summary || x.talked)}</span></div>`).join('')
+      : '<p class="sub">Your sessions will show up here.</p>';
+    const first = s[s.length - 1], latest = s[0];
+    if (s.length >= 2 && first.talked && latest.summary) {
+      $('then').style.display = 'flex';
+      $('then').innerHTML = `<span class="eyebrow">Then and now</span>
+        <span style="font-size:15px;line-height:21px"><b>${esc(fmtDate(first.at))}:</b> ${esc(first.talked)}</span>
+        <span style="font-size:15px;line-height:21px"><b>Now:</b> ${esc(latest.summary)}</span>`;
+    } else $('then').style.display = 'none';
+  }
+  $('tab-home').onclick = () => show('home');
+  $('tab-history').onclick = () => show('history');
+
+  // ------------------------------------------------------------ boot
+  async function load() {
+    const r = await fetch(API + 'state?uid=' + encodeURIComponent(uid));
+    state = await r.json();
+  }
+  load().then(() => { if (state.onboarded) show('home'); else { show('onboard'); obShow(); } })
+        .catch(() => { show('onboard'); obShow(); toast("Couldn't reach the server."); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "career-coach",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Voice-first career coach: the approved mock as a real app, backed by the Aramb Career Coach agent",
+  "scripts": {
+    "start": "node server.js",
+    "mock": "COACH_MOCK=1 node server.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@aramb-ai/sdk": "0.2.0",
+    "express": "^4.21.2"
+  }
+}
