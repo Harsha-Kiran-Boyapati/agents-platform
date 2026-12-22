@@ -11,8 +11,8 @@ async function* streamText(text) {
   }
 }
 export default {
-  async open() {
-    return { session: { i: 0 }, greeting: "Hey, I'm your career coach. What's on your mind about work today?" };
+  async open(_uid, name, context) {
+    return { session: { i: 0 }, greeting: context ? `Hi ${name || 'there'}! Good to see you. How did this week go?` : '' };
   },
   stream(session, _text) {
     const r = replies[session.i++ % replies.length];
@@ -26,6 +26,7 @@ export default {
         promised: 'Ask your manager to let you own the next migration.',
         summary: 'You want more scope. You will ask to own the next migration.',
         todos: [{ text: 'Ask your manager to own the next migration', due: 'Due Fri' }],
+        about: 'Backend engineer, wants more scope in the current team.',
       });
     }
     return 'Hi! Great to meet you. What would make this week a good one at work?';

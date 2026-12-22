@@ -125,15 +125,27 @@ services:
     # the same image; only the process differs
     command: ["python", "-m", "harness.worker"]
 
-  # Career Coach (apps/coach): the voice-first coach at /coach. A product that talks
-  # to the Aramb agent over Aramb's API, not to this platform, so it is its own
-  # small Node service. Its key stays here, server-side; the browser never sees it.
+  # Career Coach (apps/coach): the voice-first coach at /coach. A product like Builder:
+  # it talks to the platform only over the public API (it registers its own agent), and
+  # keeps each person's memory itself, on the coach_data volume. Built from ./apps so the
+  # shared voice module (apps/voice) comes along.
   coach:
-    build: ./apps/coach
+    build:
+      context: ./apps
+      dockerfile: coach/Dockerfile
+    depends_on: [api]
     environment:
-      ARAMB_API_KEY: ${ARAMB_API_KEY:-}
-      COACH_AGENT_ID: ${COACH_AGENT_ID:-f01e1094-bc8e-4d45-8b56-5cc3f4a59e54}
+      PLATFORM_URL: http://api:8080
+      PLATFORM_API_TOKEN: ${PLATFORM_API_TOKEN:?set a token}
+      COACH_MODEL: ${COACH_MODEL:-anthropic/claude-sonnet-5.5}
       COACH_MAX_TURNS_PER_HOUR: ${COACH_MAX_TURNS_PER_HOUR:-60}
+      # optional: a real voice instead of the browser's (Deepgram Aura)
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      TTS_VOICE: ${TTS_VOICE:-aura-2-orion-en}
+      # optional: keep memory in the memory store service instead of the volume
+      MEMSTORE_URL: ${MEMSTORE_URL:-}
+      MEMSTORE_KEY: ${MEMSTORE_KEY:-}
+      MEMSTORE_STORE_ID: ${MEMSTORE_STORE_ID:-}
     volumes:
       - coach_data:/data
     ports:

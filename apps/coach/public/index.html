@@ -78,19 +78,22 @@
 <body>
 <div id="app">
 
-  <!-- Onboarding: name, then five questions out loud -->
+  <!-- Onboarding, spoken: the coach asks, you answer out loud -->
   <section id="onboard" class="screen">
     <div class="dots" id="dots"></div>
-    <div class="ob-body" id="ob-name">
+    <div class="ob-body" id="ob-welcome">
       <div style="display:flex;flex-direction:column;gap:8px">
         <p class="eyebrow">Day one</p>
-        <h1 style="font-size:30px;line-height:36px">Let's get to know you</h1>
-        <p style="font-size:16px;line-height:24px;color:var(--muted)">Your name, then five quick questions, out loud. It takes about ten minutes.</p>
+        <h1 style="font-size:30px;line-height:36px">Meet your coach</h1>
+        <p style="font-size:16px;line-height:24px;color:var(--muted)">You talk, it listens. First it asks your name and five quick questions, out loud. About ten minutes.</p>
       </div>
-      <input class="name" id="name" placeholder="What should your coach call you?" autocomplete="given-name">
-      <div style="flex:1"></div>
+      <div style="flex:1;display:flex;align-items:center;justify-content:center">
+        <button class="talk" id="ob-begin" aria-label="Start talking">
+          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+          <span>Start</span>
+        </button>
+      </div>
       <p class="small" style="text-align:center;line-height:19px">Your coach helps you think. It doesn't decide for you, and it isn't therapy.</p>
-      <button class="btn" id="ob-start">Continue</button>
     </div>
     <div class="ob-body" id="ob-q" style="display:none">
       <p class="eyebrow" id="ob-num"></p>
@@ -99,7 +102,7 @@
         <button class="mic" id="ob-mic" aria-label="Answer out loud">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
         </button>
-        <p class="sub" id="ob-hint">Tap and answer out loud</p>
+        <p class="sub" id="ob-hint"></p>
         <p class="answer" id="ob-answer"></p>
         <textarea class="typed" id="ob-typed" placeholder="Or type your answer" style="display:none"></textarea>
       </div>
@@ -147,7 +150,9 @@
       <button class="hang" id="hang" aria-label="End session">
         <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14c5-4.5 13-4.5 18 0l-2.5 2.5-3-1.5v-2.5a9 9 0 0 0-7 0V15l-3 1.5z"/></svg>
       </button>
-      <div style="width:64px"></div>
+      <button class="round" id="kbd" aria-label="Type instead">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#EAF4F1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg>
+      </button>
     </div>
   </section>
 
@@ -181,309 +186,6 @@
   <div class="toast" id="toast"></div>
 </div>
 
-<script>
-(() => {
-  const $ = (id) => document.getElementById(id);
-  const API = new URL('api/', location.href.replace(/[^/]*$/, '')).pathname;
-  const uid = localStorage.coachUid || (localStorage.coachUid = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)));
-  let state = { name: '', onboarded: false, todos: [], sessions: [] };
-
-  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 4000); };
-  async function post(path, body) {
-    const r = await fetch(API + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uid, ...body }) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
-    return r.json();
-  }
-  const fmtDate = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-
-  function show(name) {
-    for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === name);
-    $('tabs').classList.toggle('on', name === 'home' || name === 'history');
-    $('tab-home').classList.toggle('on', name === 'home');
-    $('tab-history').classList.toggle('on', name === 'history');
-    if (name === 'home') renderHome();
-    if (name === 'history') renderHistory();
-  }
-
-  // ------------------------------------------------------------ speech
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const canListen = !!SR;
-  const canSpeak = 'speechSynthesis' in window;
-  let voice = null;
-  function pickVoice() {
-    if (!canSpeak) return;
-    const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
-    const pref = [/natural/i, /premium|enhanced/i, /Google UK English Female/i, /Google US English/i, /Samantha/i, /Karen|Moira|Tessa|Serena|Daniel/i];
-    voice = pref.map((re) => vs.find((v) => re.test(v.name))).find(Boolean) || vs.find((v) => v.default) || vs[0] || null;
-  }
-  if (canSpeak) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
-
-  // ------------------------------------------------------------ onboarding
-  const QUESTIONS = [
-    "What's your role, level and company, and how long have you been there?",
-    'What are you proudest of this year, and what changed because of it?',
-    'Who above your manager knows your name?',
-    'Where do you want to be in two years?',
-    "What's one thing you keep putting off learning?",
-  ];
-  let ob = { step: 0, answers: [] };
-  let obRec = null;
-  function renderDots() { $('dots').innerHTML = [0, 1, 2, 3, 4, 5].map((i) => `<span class="${i <= ob.step ? 'on' : ''}"></span>`).join(''); }
-  function obShow() {
-    renderDots();
-    $('ob-name').style.display = ob.step === 0 ? 'flex' : 'none';
-    $('ob-q').style.display = ob.step > 0 ? 'flex' : 'none';
-    if (ob.step > 0) {
-      $('ob-num').textContent = `Question ${ob.step} of 5`;
-      $('ob-text').textContent = QUESTIONS[ob.step - 1];
-      $('ob-answer').textContent = ob.answers[ob.step - 1] || '';
-      $('ob-next').textContent = ob.step === 5 ? 'Finish' : 'Next question';
-      $('ob-typed').style.display = canListen ? 'none' : 'block';
-      $('ob-typed').value = '';
-      $('ob-mic').style.display = canListen ? 'flex' : 'none';
-      $('ob-hint').textContent = canListen ? 'Tap and answer out loud' : "This browser can't listen, so type your answer";
-    }
-  }
-  $('ob-start').onclick = () => { state.name = $('name').value.trim(); if (!state.name) return $('name').focus(); ob.step = 1; obShow(); };
-  $('name').onkeydown = (e) => { if (e.key === 'Enter') $('ob-start').click(); };
-  function obStop() { if (obRec) { try { obRec.stop(); } catch {} } }
-  $('ob-mic').onclick = () => {
-    if (obRec) return obStop();
-    const rec = new SR(); obRec = rec;
-    rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
-    const base = ob.answers[ob.step - 1] ? ob.answers[ob.step - 1] + ' ' : '';
-    rec.onresult = (e) => {
-      let txt = '';
-      for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript;
-      ob.answers[ob.step - 1] = (base + txt).trim();
-      $('ob-answer').textContent = ob.answers[ob.step - 1];
-    };
-    rec.onend = () => { obRec = null; $('ob-mic').classList.remove('live'); $('ob-hint').textContent = 'Tap to add more'; };
-    rec.onerror = (e) => { if (e.error === 'not-allowed') toast('Allow the microphone to answer out loud.'); };
-    rec.start();
-    $('ob-mic').classList.add('live'); $('ob-hint').textContent = 'Listening. Tap when you are done.';
-  };
-  $('ob-next').onclick = async () => {
-    obStop();
-    if (!canListen) ob.answers[ob.step - 1] = $('ob-typed').value.trim();
-    if (ob.step < 5) { ob.step++; return obShow(); }
-    $('ob-next').disabled = true;
-    try {
-      await post('onboard', { name: state.name, answers: QUESTIONS.map((q, i) => ({ q, a: ob.answers[i] || '' })) });
-      await load(); show('home');
-    } catch { toast("Couldn't save that. Try again."); }
-    $('ob-next').disabled = false;
-  };
-
-  // ------------------------------------------------------------ home
-  function renderHome() {
-    $('hi').textContent = state.name ? `Hi ${state.name}` : 'Hi';
-    const weeks = Math.max(1, Math.ceil((Date.now() - (state.createdAt || Date.now())) / (7 * 864e5)));
-    $('week').textContent = `Week ${weeks} with your coach`;
-    const last = state.sessions[0];
-    $('last').textContent = last ? `Last chat ${fmtDate(last.at)}, ${last.minutes} min` : 'Tap to talk. Your coach is ready.';
-    const todos = state.todos;
-    $('count').textContent = todos.length ? `${todos.filter((t) => t.done).length} of ${todos.length} done` : '';
-    $('todos').innerHTML = todos.length ? todos.map((t) => `
-      <label class="todo ${t.done ? 'done' : ''}"><input type="checkbox" data-id="${esc(t.id)}" ${t.done ? 'checked' : ''}>
-        <span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="t">${esc(t.text)}</span><span class="d">${esc(t.due)}</span></span></label>`).join('')
-      : '<p class="empty">Things you commit to in a session show up here.</p>';
-    for (const box of $('todos').querySelectorAll('input')) box.onchange = async () => {
-      try { state.todos = (await post('todos/toggle', { id: box.dataset.id })).todos; } catch {}
-      renderHome();
-    };
-  }
-
-  // ------------------------------------------------------------ call
-  const call = { on: false, n: 1, t0: 0, timer: null, muted: false, phase: 'idle', rec: null, queue: [], speakingNow: false, streamDone: true, ctrl: null };
-  const orbBars = [...document.querySelectorAll('#orb span')];
-  let barTimer = null;
-  function setPhase(p, label) {
-    call.phase = p;
-    $('orb').classList.toggle('speaking', p === 'speaking');
-    $('call-label').textContent = label || ({ speaking: 'Coach is speaking', listening: 'Listening…', thinking: 'Thinking…', muted: 'Muted' }[p] || '');
-    clearInterval(barTimer);
-    const anim = (min, max) => orbBars.forEach((b) => (b.style.height = (min + Math.random() * (max - min)) + 'px'));
-    if (p === 'speaking') barTimer = setInterval(() => anim(18, 72), 140);
-    else if (p === 'listening') barTimer = setInterval(() => anim(10, 30), 220);
-    else anim(10, 16);
-  }
-  function tick() { const s = Math.floor((Date.now() - call.t0) / 1000); $('clock').textContent = `Session ${call.n} · ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
-
-  function speakQueue() {
-    if (!call.on) return;
-    if (call.speakingNow) return;
-    const next = call.queue.shift();
-    if (!next) { if (call.streamDone) listen(); return; }
-    if (!canSpeak) { call.speakingNow = false; return speakQueue(); }
-    call.speakingNow = true;
-    setPhase('speaking');
-    const u = new SpeechSynthesisUtterance(next);
-    if (voice) u.voice = voice;
-    u.rate = 1.02;
-    u.onend = u.onerror = () => { call.speakingNow = false; speakQueue(); };
-    speechSynthesis.speak(u);
-  }
-  function say(text) { if (call.drop) return; call.queue.push(text); speakQueue(); }
-
-  function listen() {
-    if (!call.on || call.muted) return setPhase(call.muted ? 'muted' : 'idle');
-    if (!canListen) return setPhase('listening', 'Your turn. Type below.');
-    stopListening();
-    const rec = new SR(); call.rec = rec;
-    rec.lang = 'en-US'; rec.continuous = false; rec.interimResults = true;
-    let finalText = '';
-    rec.onresult = (e) => {
-      let interim = ''; finalText = '';
-      for (let i = 0; i < e.results.length; i++) {
-        if (e.results[i].isFinal) finalText += e.results[i][0].transcript; else interim += e.results[i][0].transcript;
-      }
-      $('caption').textContent = `"${(finalText + interim).trim()}"`;
-    };
-    rec.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { call.muted = true; $('mute').classList.add('on'); toast('Allow the microphone to talk to your coach, or type below.'); $('typebar').classList.add('on'); setPhase('muted', 'Mic is off. Type below.'); } };
-    rec.onend = () => {
-      if (call.rec !== rec) return;
-      call.rec = null;
-      if (!call.on || call.muted) return;
-      const said = finalText.trim();
-      if (said) send(said); else if (call.phase === 'listening') listen(); // nothing heard: keep listening
-    };
-    try { rec.start(); setPhase('listening'); } catch { setPhase('listening'); }
-  }
-  function stopListening() { const r = call.rec; call.rec = null; if (r) { try { r.abort(); } catch {} } }
-
-  async function send(text) {
-    stopListening();
-    setPhase('thinking');
-    $('caption').textContent = `"${text}"`;
-    call.queue = []; call.streamDone = false; call.drop = false;
-    let buf = '', shown = '';
-    const flush = (force) => {
-      // speak whole sentences as they arrive, so the coach starts talking sooner
-      const m = force ? [buf, buf] : buf.match(/^([\s\S]*?[.!?])(\s+|$)/);
-      if (m && m[1].trim()) { say(m[1].trim()); buf = buf.slice(m[0].length); if (!force) flush(false); }
-    };
-    try {
-      call.ctrl = new AbortController();
-      const r = await fetch(API + 'call/say', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uid, text }), signal: call.ctrl.signal });
-      if (r.status === 429) throw new Error('slow_down');
-      if (!r.ok || !r.body) throw new Error('coach_unavailable');
-      const reader = r.body.getReader(); const dec = new TextDecoder(); let pending = '';
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        pending += dec.decode(value, { stream: true });
-        let i;
-        while ((i = pending.indexOf('\n\n')) >= 0) {
-          const frame = pending.slice(0, i); pending = pending.slice(i + 2);
-          const ev = (frame.match(/^event: (.*)$/m) || [])[1];
-          const data = (frame.match(/^data: (.*)$/m) || [])[1];
-          if (ev === 'error') throw new Error(JSON.parse(data || '""'));
-          if (!ev && data) {
-            const d = JSON.parse(data); buf += d; shown += d;
-            $('caption').textContent = shown.trim();
-            flush(false);
-          }
-        }
-      }
-      flush(true);
-    } catch (err) {
-      if (!call.on || err.name === 'AbortError' || call.drop) { call.streamDone = true; return; }
-      const msg = String(err.message) === 'slow_down' ? "Let's pause for a bit. You've hit this hour's limit." : "I lost the connection for a second. Can you say that again?";
-      $('caption').textContent = msg; say(msg);
-    }
-    call.streamDone = true;
-    speakQueue();
-  }
-
-  async function startCall() {
-    if (canSpeak) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance('')); } // unlock audio inside the tap (iOS)
-    Object.assign(call, { on: true, muted: false, queue: [], speakingNow: false, streamDone: true, t0: Date.now() });
-    $('mute').classList.remove('on');
-    $('typebar').classList.toggle('on', !canListen);
-    $('caption').textContent = '';
-    show('call'); setPhase('thinking', 'Connecting…');
-    call.timer = setInterval(tick, 1000); tick();
-    try {
-      const r = await post('call/start', {});
-      call.n = r.session; tick();
-      $('caption').textContent = r.greeting;
-      say(r.greeting);
-    } catch {
-      setPhase('idle', "Couldn't reach your coach");
-      $('caption').textContent = 'Check your connection and try again.';
-    }
-  }
-  async function endCall() {
-    if (!call.on) return;
-    call.on = false; clearInterval(call.timer); clearInterval(barTimer);
-    stopListening(); if (call.ctrl) call.ctrl.abort(); if (canSpeak) speechSynthesis.cancel();
-    setPhase('idle', 'Writing your note…'); $('caption').textContent = '';
-    try { renderNote(await post('call/end', {})); show('note'); }
-    catch { await load(); show('home'); }
-  }
-  $('talk').onclick = startCall;
-  $('hang').onclick = endCall;
-  $('orb').onclick = () => {
-    if (!call.on) return;
-    // tap to interrupt: drop the rest of the coach's reply and listen now
-    if (call.phase === 'speaking' || call.phase === 'thinking') {
-      call.drop = true; call.queue = []; if (call.ctrl) call.ctrl.abort();
-      if (canSpeak) speechSynthesis.cancel(); call.speakingNow = false; call.streamDone = true;
-    }
-    if (!call.muted) listen();
-  };
-  $('mute').onclick = () => {
-    call.muted = !call.muted; $('mute').classList.toggle('on', call.muted);
-    if (call.muted) { stopListening(); if (call.phase !== 'speaking' && call.phase !== 'thinking') setPhase('muted'); }
-    else if (call.phase === 'muted' || call.phase === 'idle') listen();
-  };
-  const sendTyped = () => { const v = $('typed').value.trim(); if (!v || !call.on) return; $('typed').value = ''; call.drop = true; if (call.ctrl) call.ctrl.abort(); if (canSpeak) speechSynthesis.cancel(); call.queue = []; call.speakingNow = false; send(v); };
-  $('send').onclick = sendTyped;
-  $('typed').onkeydown = (e) => { if (e.key === 'Enter') sendTyped(); };
-
-  // ------------------------------------------------------------ note
-  let lastNote = null;
-  function renderNote(n) {
-    lastNote = n;
-    $('note-when').textContent = `Session ${n.n} · ${fmtDate(n.at)} · ${n.minutes} min`;
-    const rows = [['We talked about', n.talked], ['You decided', n.decided], ['You promised', n.promised]].filter((r) => r[1]);
-    $('note-rows').innerHTML = (rows.length ? rows : [['We talked about', n.summary || 'A short check-in.']])
-      .map(([k, v]) => `<div class="row"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('');
-    $('note-new').innerHTML = n.todos.length ? '<h2 class="h2">New on your list</h2>' + n.todos.map((t) => `
-      <div class="newtodo"><span class="box"></span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;line-height:20px">${esc(t.text)}</span><span class="small">${esc(t.due)}</span></span></div>`).join('') : '';
-    $('note-save').textContent = n.todos.length ? 'Add to my list' : 'Done';
-  }
-  $('note-save').onclick = async () => {
-    try { if (lastNote && lastNote.todos.length) await post('todos/add', { session: lastNote.n }); } catch {}
-    await load(); show('home');
-  };
-
-  // ------------------------------------------------------------ history
-  function renderHistory() {
-    const s = state.sessions;
-    $('past').innerHTML = s.length ? s.map((x) => `<div class="past"><span class="small">Session ${x.n} · ${esc(fmtDate(x.at))} · ${x.minutes} min</span><span>${esc(x.summary || x.talked)}</span></div>`).join('')
-      : '<p class="sub">Your sessions will show up here.</p>';
-    const first = s[s.length - 1], latest = s[0];
-    if (s.length >= 2 && first.talked && latest.summary) {
-      $('then').style.display = 'flex';
-      $('then').innerHTML = `<span class="eyebrow">Then and now</span>
-        <span style="font-size:15px;line-height:21px"><b>${esc(fmtDate(first.at))}:</b> ${esc(first.talked)}</span>
-        <span style="font-size:15px;line-height:21px"><b>Now:</b> ${esc(latest.summary)}</span>`;
-    } else $('then').style.display = 'none';
-  }
-  $('tab-home').onclick = () => show('home');
-  $('tab-history').onclick = () => show('history');
-
-  // ------------------------------------------------------------ boot
-  async function load() {
-    const r = await fetch(API + 'state?uid=' + encodeURIComponent(uid));
-    state = await r.json();
-  }
-  load().then(() => { if (state.onboarded) show('home'); else { show('onboard'); obShow(); } })
-        .catch(() => { show('onboard'); obShow(); toast("Couldn't reach the server."); });
-})();
-</script>
+<script type="module" src="app.js"></script>
 </body>
 </html>
