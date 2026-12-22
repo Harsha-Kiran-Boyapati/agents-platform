@@ -129,7 +129,8 @@ services:
   # like Builder: it asks the platform who is signed in (GET /v1/me with the same cookie),
   # keeps its entries in the platform's Postgres under its own schema, `logit` (so the
   # nightly backup covers them), and writes down what was meant through OpenRouter with the
-  # platform's key. Built from ./apps so the shared voice module (apps/voice) comes along.
+  # platform's key. Listening streams the mic through OpenRouter's realtime API for
+  # speech-to-text, on the same key. Built from ./apps so apps/voice comes along.
   logit:
     build:
       context: ./apps
@@ -145,6 +146,8 @@ services:
       LOGIT_AI: ${LOGIT_AI:-1}
       LOGIT_QUESTIONS_PER_DAY: ${LOGIT_QUESTIONS_PER_DAY:-5}
       LOGIT_SEAL_AFTER_MS: ${LOGIT_SEAL_AFTER_MS:-120000}
+      # speech-to-text over OpenRouter's realtime API (ElevenLabs Scribe), on the same key
+      LOGIT_STT_MODEL: ${LOGIT_STT_MODEL:-elevenlabs/scribe-v2-realtime}
     ports:
       # loopback only, like the API: Caddy is the public face
       - "127.0.0.1:${LOGIT_PORT:-3200}:3000"

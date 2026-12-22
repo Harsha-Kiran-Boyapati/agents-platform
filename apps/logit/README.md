@@ -4,8 +4,9 @@ A captain's log you talk to, at `/log`. One continuous stream of entries, number
 
 - **One entry per spoken turn.** Tap the green seal, speak, tap it again. Or turn on "Keep going"
   and every pause writes the next entry, n things one after another.
-- **What was meant, not what was heard.** Speech-to-text runs in the browser; the server hands what
-  it heard to a model (OpenRouter, the platform's key) that writes down what you meant: fillers
+- **What was meant, not what was heard.** The app streams the mic to the server, which transcribes
+  it live through OpenRouter's realtime API (ElevenLabs Scribe, the platform's key; the shared
+  apps/voice/transcribe-relay.js and listen.js), then hands what it heard to a model (OpenRouter, the platform's key) that writes down what you meant: fillers
   out, "Tuesday, no, Thursday" becomes Thursday. Only that text is stored. If the model is off or
   fails, the transcript itself is kept.
 - **Open, then sealed.** The entry you are on can be redone, added to or edited in place. It seals
@@ -41,15 +42,15 @@ The user needs CREATEDB: each run makes and drops its own database.
 
 `LOGIT_MODEL` (default `anthropic/claude-haiku-5.5`), `LOGIT_AI=0` to turn the model off,
 `LOGIT_QUESTIONS_PER_DAY` (5; 0 never asks), `LOGIT_SEAL_AFTER_MS` (120000),
-`LOGIT_AI_PER_DAY` model calls per person per day (500).
+`LOGIT_AI_PER_DAY` model calls per person per day (500), `LOGIT_STT_MODEL`
+(`elevenlabs/scribe-v2-realtime`), `LOGIT_STT=0` to use the browser's recognition instead.
 
 ## Known limits
 
-- Speech recognition is the browser's: Chrome, Edge and Safari, not Firefox (typing works there).
-  On iPhone it needs Siri and Dictation on, and Apple's recognizer stops after short stretches
-  (the app restarts it). It may be less reliable when the app runs from the Home Screen than in
-  Safari itself. If it is, the fix is to record audio and transcribe on the server, which costs
-  per minute.
+- Transcription is billed per connected minute (Scribe), so the server connects only while the
+  mic is on and hangs up after 90 s without audio or 10 minutes in all. One device at a time.
+- If the server can't transcribe (no key, `LOGIT_STT=0`, or the service refuses), the app falls
+  back to the browser's own speech recognition (Chrome, Edge, Safari; not Firefox).
 - Not yet: the memory layer over the log, offline capture.
 
 ## Deploy (agents.harshakiran.com)
@@ -61,4 +62,9 @@ No new secrets: it uses the server's existing `OPENROUTER_API_KEY` and Postgres,
 
 This branch changes `docker-compose.yml` and `deploy/Caddyfile`, as do the `claude/career-coach` and
 `memstore` branches. Whichever merges second needs its service block and Caddy `handle` added by
-hand next to the others, each before the API's catch-all.
+hand next to the others, each before the API's catch-all. Its `apps/voice` files match the coach
+branch's byte for byte, plus two new ones (`listen.js`, `transcribe-relay.js`).
+
+Home screen cards: `apps/apps.json` lists Career Coach and Log It, and `/auth/products` adds them
+after the agent products (api/apps.py), so a private coach agent still gets its card. The API
+image must be rebuilt for that (deploy.sh rebuilds everything).

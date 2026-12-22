@@ -120,7 +120,7 @@ test('HTTP: sign-in, spoken entries keep only what was understood, questions, fi
   const { server, call } = await serve({});
   try {
     assert.equal((await call('/healthz', { who: null })).json.ok, true);
-    assert.deepEqual((await call('/api/me', { who: null })).json, { signedIn: false, ai: true });
+    assert.deepEqual((await call('/api/me', { who: null })).json, { signedIn: false, ai: true, listen: false });
     assert.equal((await call('/api/entries', { who: null })).status, 401);
     assert.equal((await call('/api/entries', { who: 'nobody' })).status, 401);
 

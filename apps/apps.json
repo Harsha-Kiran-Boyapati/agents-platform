@@ -1,0 +1,6 @@
+[
+  {"slug": "coach", "product": "Career Coach", "path": "/coach/",
+   "blurb": "Talk through your career out loud. Your coach remembers what you said and follows up."},
+  {"slug": "logit", "product": "Log It", "path": "/log/",
+   "blurb": "A captain's log you talk to. Say it, and it's written down as you meant it."}
+]

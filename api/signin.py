@@ -105,10 +105,12 @@ async def google(request: Request):
 
 def products(request: Request):
     """The products on this platform, for the home screen before anyone signs in:
-    agents the admin registered with `metadata.product`. Only what a card shows --
+    agents the admin registered with `metadata.product`, then the apps in apps/apps.json
+    that run as their own services (api/apps.py). Only what a card shows --
     never the prompt or the model."""
     from store import agents
-    return J({"data": agents.products()})
+    from . import apps
+    return J({"data": apps.merge(agents.products(), apps.listed())})
 
 
 def me(request: Request):

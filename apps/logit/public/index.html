@@ -164,6 +164,7 @@
 
 <script type="module">
 import { createVoice } from './voice.js';
+import { createListener } from './listen.js';
 
 const $ = (id) => document.getElementById(id);
 async function api(path, opts = {}) {
@@ -182,6 +183,8 @@ let lang = localStorage.getItem('logit.lang') || 'en-IN';
 let mode = null;       // null | 'tap' | 'free'
 let dictation = null, target = null;
 let searching = false, searchMore = false;
+let useRelay = false;      // the server transcribes (OpenRouter); otherwise the browser's own recognition
+let listener = null, finals = [];
 const expanded = new Set();
 
 const ordinal = (n) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
@@ -210,7 +213,7 @@ function render({ stick = false, hits = null } = {}) {
   m.textContent = '';
   if (!list.length) {
     const d = document.createElement('div'); d.className = 'empty';
-    d.innerHTML = hits ? 'Nothing found.' : `<b>A blank page</b>${voice.supported.listen ? 'Tap the green seal and say the first thing.' : 'This browser can\u2019t listen. Write your first entry below.'}`;
+    d.innerHTML = hits ? 'Nothing found.' : `<b>A blank page</b>${canListen() ? 'Tap the green seal and say the first thing.' : 'This browser can\u2019t listen. Write your first entry below.'}`;
     m.append(d); updateWhere(); return;
   }
   if (!hits && more) { const b = document.createElement('button'); b.className = 'more'; b.textContent = 'Earlier entries'; b.onclick = loadEarlier; m.append(b); }
@@ -244,7 +247,7 @@ function entryEl(e, hit) {
     const p = document.createElement('p'); p.textContent = e.question.text; q.append(p);
     const chips = document.createElement('div'); chips.className = 'chips';
     (e.question.choices || []).forEach((c, i) => chips.append(button(c, () => answer(e.n, c), i === 0 ? 'first' : '')));
-    if (voice.supported.listen) chips.append(button('Say it', () => startTap({ kind: 'answer', n: e.n })));
+    if (canListen()) chips.append(button('Say it', () => startTap({ kind: 'answer', n: e.n })));
     chips.append(button('Skip', () => answer(e.n, null), 'skip'));
     q.append(chips); body.append(q);
   }
@@ -259,7 +262,7 @@ function entryEl(e, hit) {
   const acts = document.createElement('div'); acts.className = 'acts';
   if (hit) acts.append(button('Show in the log', () => jumpTo(e.n)));
   else {
-    if (!e.sealed && voice.supported.listen) { acts.append(button('Say again', () => startTap({ kind: 'redo', n: e.n }))); acts.append(button('Add more', () => startTap({ kind: 'add', n: e.n }))); }
+    if (!e.sealed && canListen()) { acts.append(button('Say again', () => startTap({ kind: 'redo', n: e.n }))); acts.append(button('Add more', () => startTap({ kind: 'add', n: e.n }))); }
     acts.append(button(e.sealed ? 'Correct' : 'Edit', () => editInline(el, e)));
     if (e.rev > 1) acts.append(button(expanded.has(e.n) ? 'Hide versions' : 'Versions', () => toggleVersions(e.n)));
     acts.append(button('Delete', () => removeEntry(e), 'del'));
@@ -338,6 +341,7 @@ async function removeEntry(e) {
 }
 
 // ------------------------------------------------------------ voice
+const canListen = () => useRelay || voice.supported.listen;
 const voice = createVoice({
   lang,
   autoListen: false,
@@ -362,28 +366,68 @@ function setMic() {
   $('live').classList.toggle('on', on);
   if (!on) $('live').textContent = '';
 }
+function heardSoFar(partial = '') { return [...finals, partial].join(' ').replace(/\s+/g, ' ').trim(); }
+function makeListener() {
+  return createListener({
+    url: `api/listen?lang=${encodeURIComponent(lang)}`,
+    onPartial: (t) => showLive(heardSoFar(t)),
+    onFinal: (t) => {
+      if (mode === 'free') { addSpoken(t); finals = []; showLive(''); }  // each pause writes an entry
+      else { finals.push(t); showLive(heardSoFar()); }
+    },
+    onError: (e) => {
+      if (e.code === 'disconnected') { if (mode) { const left = heardSoFar(); const tgt = target; mode = null; target = null; setMic(); finish(tgt, left); status('Listening stopped. What was heard is kept.', 'err'); } }
+      else if (e.code === 'busy') status('You are already logging on another device.', 'err');
+      else if (e.code === 'no_balance') status('The transcription service is out of credit.', 'err');
+    },
+  });
+}
+function finish(tgt, said) {
+  said = (said || '').trim(); if (!said) return status('Heard nothing.');
+  if (!tgt || tgt.kind === 'new') addSpoken(said);
+  else if (tgt.kind === 'answer') answer(tgt.n, said);
+  else amend(tgt.n, { heard: said, mode: tgt.kind === 'add' ? 'add' : 'replace' });
+}
+async function startRelay(t, free) {
+  finals = []; target = t; mode = free ? 'free' : 'tap'; setMic(); showLive('');
+  listener = listener || makeListener();
+  try { await listener.start(); }
+  catch (err) {
+    mode = null; target = null; setMic();
+    if (err.code === 'mic_blocked') return status('The microphone is blocked. Allow it for this site in Settings.', 'err');
+    if (err.code === 'busy') return status('You are already logging on another device.', 'err');
+    // the server could not listen: fall back to the browser's own recognition this time
+    if (voice.supported.listen) { useRelay = false; status('Using this browser\u2019s speech recognition.'); return free ? startFree() : startTap(t); }
+    return status('Could not start listening. Writing works.', 'err');
+  }
+  status(free ? 'Keep going: each pause writes an entry. Tap the seal to stop.' : t.kind === 'new' ? 'Listening. Tap the seal to keep it.' : `Listening for entry ${t.n}. Tap the seal when done.`);
+}
+async function stopRelay() {
+  const tgt = target, wasFree = mode === 'free';
+  status('Writing it down\u2026');
+  await listener.stop();
+  const said = heardSoFar(); finals = []; mode = null; target = null; setMic(); status('');
+  if (said && wasFree) addSpoken(said); else if (!wasFree) finish(tgt, said);
+}
 function startTap(t) {
+  if (useRelay) return startRelay(t, false);
   if (mode) stopAll();
   target = t; mode = 'tap'; setMic(); showLive('');
   dictation = voice.dictate({
     onText: (txt) => showLive(txt),
-    onEnd: (txt) => {
-      const tgt = target; mode = null; dictation = null; target = null; setMic();
-      const said = txt.trim(); if (!said) return status('Heard nothing.');
-      if (tgt.kind === 'new') addSpoken(said);
-      else if (tgt.kind === 'answer') answer(tgt.n, said);
-      else amend(tgt.n, { heard: said, mode: tgt.kind === 'add' ? 'add' : 'replace' });
-    },
+    onEnd: (txt) => { const tgt = target; mode = null; dictation = null; target = null; setMic(); finish(tgt, txt); },
   });
   status(t.kind === 'new' ? 'Listening. Tap the seal to keep it.' : `Listening for entry ${t.n}. Tap the seal when done.`);
 }
 function startFree() {
+  if (useRelay) return startRelay({ kind: 'new' }, true);
   if (mode) stopAll();
   mode = 'free'; setMic(); showLive('');
   voice.begin(); voice.listen();
   status('Keep going: each pause writes an entry. Tap the seal to stop.');
 }
 function stopAll() {
+  if (listener && useRelay && mode) return stopRelay();
   if (mode === 'tap' && dictation) { dictation.stop(); return; } // onEnd saves
   if (mode === 'free') {
     const left = $('live').textContent.replace(/\s*\u2026$/, '').trim();
@@ -394,7 +438,7 @@ function stopAll() {
   mode = null; setMic();
 }
 $('wax').onclick = () => {
-  voice.unlock();
+  if (!useRelay) voice.unlock();
   if (mode) return stopAll();
   if ($('handsfree').checked) startFree(); else startTap({ kind: 'new' });
 };
@@ -438,9 +482,10 @@ setInterval(() => { if (!mode && !searching && !document.hidden && !document.que
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !mode && !searching) loadLatest().catch(() => {}); });
 
 // ------------------------------------------------------------ start
-if (!voice.supported.listen) { $('wax').disabled = true; $('handsfree').disabled = true; status('This browser can\u2019t listen. Writing works.'); }
 try {
   const me = await api('/me');
+  useRelay = !!me.listen && !!navigator.mediaDevices?.getUserMedia && !!window.AudioWorkletNode;
+  if (!canListen()) { $('wax').disabled = true; $('handsfree').disabled = true; status('This browser can\u2019t listen. Writing works.'); }
   if (!me.signedIn) document.body.classList.add('out'); else await loadLatest();
 } catch (err) { if (err.code !== 'sign_in') status('Could not load your log. Pull down or reopen to try again.', 'err'); }
 </script>

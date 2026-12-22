@@ -17,6 +17,8 @@
 //   LOGIT_SEAL_AFTER_MS  an open entry seals after this long quiet, default 120000
 //   OPENROUTER_API_KEY   the platform's key. LOGIT_MODEL default anthropic/claude-haiku-5.5
 //   LOGIT_AI_PER_DAY     model calls per person per day, default 500
+//   LOGIT_STT_MODEL      speech-to-text over OpenRouter's realtime API, default elevenlabs/scribe-v2-realtime.
+//                        LOGIT_STT=0 leaves listening to the browser's own speech recognition.
 //   PORT                 default 3000
 import http from 'node:http';
 import { createHash } from 'node:crypto';
@@ -25,6 +27,8 @@ import { dirname, join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pgLog, MAX_TEXT } from './store.js';
 import { openRouterAI, fakeAI } from './ai.js';
+import { attachTranscribe } from '../voice/transcribe-relay.js';
+import * as wsLib from 'ws';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -77,6 +81,7 @@ export async function createApp(env = process.env, { fetch: f = fetch, log = con
     return t;
   };
   const QUESTIONS_PER_DAY = Number(env.LOGIT_QUESTIONS_PER_DAY ?? 5);
+  const STT = env.LOGIT_STT !== '0' && env.OPENROUTER_API_KEY ? (env.LOGIT_STT_MODEL || 'elevenlabs/scribe-v2-realtime') : null;
 
   // What the agent understood from what was heard. Nothing heard is kept: if the agent is off or
   // fails, the transcript itself becomes the entry's text (text_by "speech").
@@ -98,7 +103,7 @@ export async function createApp(env = process.env, { fetch: f = fetch, log = con
   // for the memory layer. Clarifying questions: answer or skip.
   async function apiRoute(req, res, path, url) {
     const owner = await whoami(req);
-    if (path === '/me') return send(res, 200, { signedIn: !!owner, ai: !!ai });
+    if (path === '/me') return send(res, 200, { signedIn: !!owner, ai: !!ai, listen: !!STT });
     if (!owner) return send(res, 401, { error: 'sign_in' });
     if (req.method !== 'GET' && !sameOrigin(req)) return send(res, 403, { error: 'origin' });
     const q = url.searchParams;
@@ -184,9 +189,9 @@ export async function createApp(env = process.env, { fetch: f = fetch, log = con
   async function staticFile(res, rel) {
     const safe = normalize(rel || 'index.html').replace(/^(\.\.[/\\])+/, '');
     try {
-      // voice.js is the shared voice module (apps/voice), copied into public/ by the Dockerfile
+      // voice.js and listen.js come from the shared voice module (apps/voice)
       const data = await readFile(join(here, 'public', safe)).catch((err) => {
-        if (safe === 'voice.js') return readFile(join(here, '..', 'voice', 'voice.js'));
+        if (safe === 'voice.js' || safe === 'listen.js') return readFile(join(here, '..', 'voice', safe));
         throw err;
       });
       res.writeHead(200, { 'content-type': TYPES[extname(safe)] || 'application/octet-stream', 'cache-control': 'no-cache' });
@@ -201,7 +206,7 @@ export async function createApp(env = process.env, { fetch: f = fetch, log = con
       if (BASE && p === '/') return send(res, 302, '', { location: BASE + '/' });
       if (BASE && p !== BASE && !p.startsWith(BASE + '/')) return send(res, 404, { error: 'not_found' });
       p = p.slice(BASE.length) || '/';
-      if (p === '/healthz') return send(res, 200, { ok: true, store: store.kind, ai: ai ? ai.model : false });
+      if (p === '/healthz') return send(res, 200, { ok: true, store: store.kind, ai: ai ? ai.model : false, listen: STT || 'browser' });
       if (p.startsWith('/api/')) return await apiRoute(req, res, p.slice(4), url);
       if (req.method !== 'GET') return send(res, 405, { error: 'method' });
       if (p === '' ) return send(res, 302, '', { location: BASE + '/' });
@@ -213,6 +218,23 @@ export async function createApp(env = process.env, { fetch: f = fetch, log = con
     }
   });
   server.on('close', () => store.close());
+
+  // Listening: the browser streams the mic here and the words come back as they are heard
+  // (apps/voice/transcribe-relay.js). One live connection per person at a time.
+  if (STT) {
+    const listening = new Set();
+    attachTranscribe(server, {
+      ws: wsLib, path: `${BASE}/api/listen`, key: env.OPENROUTER_API_KEY, model: STT, log,
+      async open(req) {
+        if (!sameOrigin(req)) throw Object.assign(new Error('origin'), { code: 'origin' });
+        const owner = await whoami(req);
+        if (!owner) throw Object.assign(new Error('sign in'), { code: 'sign_in' });
+        if (listening.has(owner)) throw Object.assign(new Error('already listening on another device'), { code: 'busy' });
+        listening.add(owner);
+        req.socket.once('close', () => listening.delete(owner));
+      },
+    });
+  }
   return { server, store, base: BASE };
 }
 
