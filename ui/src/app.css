@@ -697,3 +697,11 @@ tr:hover .copy, .idcell:hover .copy, .copy:focus-visible { opacity: 1; }
 .dialog .err { color: #b42318; }
 .dialog a { color: inherit; }
 .dialog input { padding: 8px 10px; font: inherit; width: 100%; }
+
+/* Memory: the folder listing beside the open memory; stacked on a phone */
+.memgrid { display: grid; grid-template-columns: minmax(220px, 320px) 1fr; gap: 16px; margin-top: 16px;
+           align-items: start; }
+.memgrid .memlist td { padding-top: 6px; padding-bottom: 6px; }
+.memgrid .memlist svg { width: 14px; height: 14px; flex: none; color: var(--text-3); }
+.tbl tbody tr.on { background: var(--hover); }
+@media (max-width: 760px) { .memgrid { grid-template-columns: 1fr; } }

@@ -100,7 +100,7 @@ function Dashboard() {
         <span className="bname">{agent?.product ?? 'Builder'}</span>
         <span className="sp" />
         <a href="/" className="btn">Home</a>
-        <a href={authed ? '/#/platform/sessions' : '/#/platform/agents'} className="btn">Platform</a>
+        <a href={authed ? '/platform/sessions' : '/platform/agents'} className="btn">Platform</a>
         <SignInButton />
       </header>
       <div className="bland">
@@ -482,7 +482,7 @@ function Project({ id }: { id: string }) {
           <span className="sp" />
           <button className={`btn${hist ? ' pressed' : ''}`} onClick={() => setHist(h => !h)}
                   title="Versions of this project's files"><IHistory />History</button>
-          <a href={`/#/platform/sessions/${id}`} className="btn">View in console</a>
+          <a href={`/platform/sessions/${id}`} className="btn">View in console</a>
           <button className="btn solid" onClick={share} disabled={!base}
                   title="Copy a link anyone can open to see the app">{copied ? 'Link copied' : 'Share'}</button>
         </div>

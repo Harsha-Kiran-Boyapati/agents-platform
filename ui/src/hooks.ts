@@ -1,17 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-/** Hash routing, small enough not to warrant a router. */
-export function useHash() {
-  // no hash is the home screen
-  const [hash, setHash] = useState(location.hash || "#/")
-  useEffect(() => {
-    const on = () => setHash(location.hash || "#/")
-    addEventListener("hashchange", on)
-    return () => removeEventListener('hashchange', on)
-  }, [])
-  return hash
-}
-export const go = (h: string) => { location.hash = h }
+import { navigate } from './nav'
+
+/** Go to an in-app path (/platform/sessions/<id>) without a page load. */
+export const go = (path: string) => navigate(path)
 
 /** Load once, and expose a refetch. `deps` re-runs it. */
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {

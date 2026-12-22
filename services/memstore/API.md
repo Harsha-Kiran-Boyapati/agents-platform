@@ -21,7 +21,7 @@ a key on the platform revokes it here at once.
 
 ## Objects
 
-**memory_store** — `{type, id: "memstore_…", name, owner (ext: platform key id or "admin"), created_at, updated_at, archived_at, last_sequence (ext)}`.
+**memory_store** — `{type, id: "memstore_…", name, owner (ext: platform key id or "admin"), created_at, updated_at, archived_at, last_sequence (ext), memory_count (ext)}`.
 No `description` or `metadata`: what a store is for is the customer's business.
 
 **memory** — `{type, id: "mem_…", memory_store_id, path, content, content_sha256, content_size_bytes, memory_version_id, version (ext), created_at, updated_at}`.

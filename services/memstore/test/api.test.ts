@@ -384,3 +384,16 @@ test('unknown routes return a not_found_error envelope', async () => {
   assert.equal(r.status, 404);
   assert.equal(r.body.error.type, 'not_found_error');
 });
+
+test('the calls the platform UI makes: encoded prefix, memory_count, version-checked edit', async () => {
+  const s = await newStore('ui');
+  const m = await newMemory(s.id, '/notes/a.md', 'one');
+  await newMemory(s.id, '/notes/deep/b.md', 'two');
+  const list = await t.req('GET', `/v1/memory_stores/${s.id}/memories?depth=1&path_prefix=${encodeURIComponent('/notes/')}&limit=100`);
+  assert.deepEqual(list.body.data.map((x: any) => x.path), ['/notes/a.md', '/notes/deep/']);
+  assert.equal((await t.req('GET', `/v1/memory_stores/${s.id}`)).body.memory_count, 2);
+  const ed = await t.req('POST', `/v1/memory_stores/${s.id}/memories/${m.id}?view=full`, { content: 'one!', precondition: { type: 'version', version: 1 } });
+  assert.equal(ed.body.content, 'one!');
+  const vs = await t.req('GET', `/v1/memory_stores/${s.id}/memory_versions?memory_id=${encodeURIComponent(m.id)}&limit=100`);
+  assert.deepEqual(vs.body.data.map((v: any) => v.version), [2, 1]);
+});

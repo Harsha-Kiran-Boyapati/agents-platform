@@ -13,6 +13,7 @@ export function storeOut(r: any) {
     updated_at: iso(r.updated_at),
     archived_at: iso(r.archived_at),
     last_sequence: r.last_sequence, // extension: sequence of the newest write in this store
+    memory_count: r.memory_count, // extension
   };
 }
 

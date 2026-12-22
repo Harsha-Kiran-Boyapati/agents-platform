@@ -42,3 +42,9 @@ export const ISignOut = () => <Svg><g {...s}>
 export const IPeople = () => <Svg><g {...s}>
   <circle cx="6" cy="5.4" r="2.1" /><path d="M2 13a4 4 0 0 1 8 0" />
   <path d="M10.6 3.6a2.1 2.1 0 0 1 0 3.6M12 9.4a4 4 0 0 1 2 3.6" /></g></Svg>
+export const IMemory = () => <Svg><g {...s}>
+  <rect x="3" y="2.4" width="10" height="11.2" rx="1.8" /><path d="M5.6 5.4h4.8M5.6 8h4.8M5.6 10.6h2.8" /></g></Svg>
+export const IFolder = () => <Svg><g {...s}>
+  <path d="M2.4 4.4c0-.6.5-1.1 1.1-1.1h2.6l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v5.7c0 .6-.5 1.1-1.1 1.1H3.5c-.6 0-1.1-.5-1.1-1.1z" /></g></Svg>
+export const IFile = () => <Svg><g {...s}>
+  <path d="M4 2.4h5.2L12.4 5.6v8H4z" /><path d="M9 2.4v3.4h3.4" /></g></Svg>

@@ -96,9 +96,12 @@ routes = [
     Route("/v1/keys", keys.list_, methods=["GET"]),
     Route("/v1/keys/{id}", keys.update, methods=["POST"]),
     Route("/v1/keys/{id}/revoke", keys.revoke, methods=["POST"]),
-    # Product screens live at real paths (/builder, /builder/<session>), not behind a
-    # hash: the same single-page app, so the server answers them with index.html.
-    *([Route(p, _spa, methods=["GET"]) for p in ("/builder", "/builder/{path:path}")]
+    # Every screen lives at a real path -- /builder/..., and the console at
+    # /platform/... -- not behind a hash: the same single-page app, so the server
+    # answers them with index.html. Only these prefixes: /docs, /memstore and other
+    # apps on the host must keep reaching their own handlers.
+    *([Route(p, _spa, methods=["GET"]) for p in
+       ("/builder", "/builder/{path:path}", "/platform", "/platform/{path:path}")]
       if (_UI / "index.html").exists() else []),
     *docs_routes(_DOCS),
     Mount("/", NoCacheStatic(directory=str(_UI), html=True), name="ui")
